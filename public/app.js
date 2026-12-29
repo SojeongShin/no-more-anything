@@ -23,7 +23,7 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-const won = (n) => (n ? `${n.toLocaleString("ko-KR")}원` : "무료");
+const won = (n) => (n ? `약 ${n.toLocaleString("ko-KR")}원` : "무료");
 const faceOf = (name) => HABIT_FACES[HABITS.indexOf(meeting.friends.find((f) => f.name === name)?.habit)] ?? "😎";
 const color = (name) => `--c: var(--f${meeting.friends.findIndex((f) => f.name === name)})`;
 
@@ -123,7 +123,7 @@ const handlers = {
   claim(c) {
     if (!$("chat").children.length) $("chat").append(el("h3", { className: "round" }, "1라운드, 주장"));
     const node = message(c.friend, "", c.claim);
-    node.append(el("p", { className: "brief" }, el("b", {}, c.area), ` ${c.stops.map((s) => s.name).join(", ")}. 약 ${won(c.cost)}`));
+    node.append(el("p", { className: "brief" }, el("b", {}, c.area), ` ${c.stops.map((s) => s.name).join(", ")}. ${won(c.cost)}`));
     node.dataset.name = c.friend;
     say(node);
     setStatus(c.friend, "주장 끝");
@@ -160,7 +160,7 @@ function courseBody(r) {
     const links = el("div", { className: "maps" },
       mapLink("카카오맵", s.url.replace("http://", "https://")),
       mapLink("네이버 지도", `https://map.naver.com/p/search/${encodeURIComponent(`${s.name} ${s.address}`)}`));
-    stops.append(el("li", {}, el("time", {}, s.at), el("div", {}, s.name, el("small", {}, `${s.category.split(" > ").pop()}, ${s.minutes}분, 약 ${won(s.cost)}${s.walk ? `, 앞 장소에서 걸어서 ${s.walk}분` : ""}`)), links));
+    stops.append(el("li", {}, el("time", {}, s.at), el("div", {}, s.name, el("small", {}, `${s.category.split(" > ").pop()}, ${s.minutes}분, ${won(s.cost)}${s.walk ? `, 앞 장소에서 걸어서 ${s.walk}분` : ""}`)), links));
   }
   const scores = el("dl", { className: "scores" });
   for (const [name, weight] of Object.entries(result.weights)) {
@@ -178,7 +178,7 @@ function showVerdict() {
   $("ranking").replaceChildren(
     el("article", { className: "first", style: color(first.friend) },
       el("h3", {}, "👑 ", `1위 ${first.area}`),
-      el("p", { className: "by" }, `${first.friend}의 제안, 총점 ${first.total}점, 1인 약 ${won(first.cost)}`), ...courseBody(first)),
+      el("p", { className: "by" }, `${first.friend}의 제안, 총점 ${first.total}점, 1인 ${won(first.cost)}`), ...courseBody(first)),
     ...rest.map((r) => el("details", { className: "rest", style: color(r.friend) },
       el("summary", {}, `${r.rank}위 ${r.area}, ${r.friend}의 제안, ${r.total}점`), el("div", { className: "body" }, ...courseBody(r)))));
   $("verdict").hidden = false;
@@ -189,7 +189,7 @@ function shareText() {
   const day = new Date(meeting.when).toLocaleString("ko-KR", { month: "long", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit" });
   const [first, ...rest] = result.ranking;
   return [`[아무거나 금지] ${day}`, `1위 ${first.area} (${first.friend}의 제안)`,
-    ...first.stops.map((s) => `${s.at} ${s.name} (${s.address})`), `1인 약 ${won(first.cost)}`,
+    ...first.stops.map((s) => `${s.at} ${s.name} (${s.address})`), `1인 ${won(first.cost)}`,
     `이유: ${first.reason}`, "", ...rest.map((r) => `${r.rank}위 ${r.area}: ${r.stops.map((s) => s.name).join(", ")}`)].join("\n");
 }
 
