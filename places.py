@@ -1,9 +1,12 @@
 """외부 데이터: 카카오 장소 검색과 Open-Meteo 날씨."""
 
 import csv
+import html
 import math
 import os
 import random
+import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -115,14 +118,46 @@ def _exclude_words() -> list[str]:
     return [r[key].strip() for r in _settings("exclude.csv") if (key := next(iter(r))) and (r[key] or "").strip()]
 
 
+def _squeeze(text: str) -> str:
+    return re.sub(r"\s", "", html.unescape(re.sub(r"<[^>]+>", "", text))).lower()
+
+
+@lru_cache(maxsize=2000)
+def _blog_posts(name: str, craving: str) -> tuple[int, int]:
+    """블로그 글 최대 50개 중 가게와 음식이 함께 나온 글의 수. (제목에 음식이 있는 글, 전체)"""
+    shop, food = _squeeze(name.split()[0]), _squeeze(craving)
+    if len(shop) < 2:  # '열' 같은 한 글자 이름은 다른 낱말과 구별할 수 없다.
+        return 0, 0
+    r = httpx.get("https://dapi.kakao.com/v2/search/blog", params={"query": f"{name} {craving}", "size": 50},
+                  headers={"Authorization": f"KakaoAK {os.environ['KAKAO_REST_API_KEY'].strip()}"}, timeout=5)
+    r.raise_for_status()
+    posts = [(_squeeze(d["title"]), _squeeze(d["contents"])) for d in r.json()["documents"]]
+    both = [title for title, body in posts if shop in title + body and food in title + body]
+    return sum(food in title for title in both), len(both)
+
+
 def search_craving(area: dict, craving: str, radius_m: int) -> list[dict]:
-    """땡기는 음식을 파는 곳. 소금빵이면 카페, 와인이면 술집처럼 카카오 분류에 따라 종류를 붙인다."""
+    """땡기는 음식으로 블로그에 많이 나온 곳. 소금빵이면 카페, 와인이면 술집처럼 카카오 분류에 따라 종류를 붙인다.
+
+    카카오 장소 검색에는 메뉴와 리뷰가 없어서, 가게 이름과 음식이 함께 나온 블로그 글의 수로 줄을 세운다.
+    """
     excluded = _exclude_words()
-    found = _kakao(query=craving, x=area["lon"], y=area["lat"], radius=radius_m)
+    where = {"x": area["lon"], "y": area["lat"], "radius": radius_m}
+    found = {p["id"]: p for n in (1, 2, 3) for p in _kakao(query=craving, page=n, **where)}.values()
     found = [{**p, "kind": food_kind(p["category"])} for p in found
              if p["category"].startswith("음식점") and not _excluded(p["name"], excluded)]
     # 프랜차이즈는 다른 곳이 하나도 없을 때만 보여 준다.
-    return [p for p in found if not _excluded(p["name"] + p["category"], FRANCHISES)] or found
+    found = [p for p in found if not _excluded(p["name"] + p["category"], FRANCHISES)] or found
+    try:
+        with ThreadPoolExecutor(8) as pool:
+            posts = list(pool.map(lambda p: _blog_posts(p["name"], craving), found))
+    except (httpx.HTTPError, KeyError):
+        return found  # 블로그 검색이 안 되면 장소 검색 순서를 그대로 쓴다.
+    # '한상'처럼 흔한 이름은 다른 글까지 세어진다. 이름이나 분류에 그 음식이 있는 곳을 먼저 놓는다.
+    ranked = sorted(zip(posts, found), reverse=True,
+                    key=lambda x: (x[0][0] >= 10 and _squeeze(craving) in _squeeze(x[1]["name"] + x[1]["category"]), x[0]))
+    # 후기 글이 거의 없는 곳은 다른 곳이 있을 때 뺀다.
+    return [p for (_, both), p in ranked if both >= 5] or [p for _, p in ranked]
 
 
 def search(area: dict, kind: str, radius_m: int, menu: str = "") -> list[dict]:

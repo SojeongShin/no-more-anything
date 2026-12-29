@@ -262,6 +262,8 @@ class Fix(BaseModel):
     line: str = Field(description="검토를 마친 대사 전체. 고칠 것이 없으면 원래 대사 그대로")
 
 
+USUAL_COST = {"카페": 7000, "식당": 15000, "술집": 20000}  # 땡기는 음식을 코드가 후보에 넣을 때 쓰는 1인 어림값
+LEAST_COST = {"카페": 4000, "식사": 8000, "술집": 15000}  # AI가 이보다 싸게 적으면 올린다
 CRAVING = "땡기는 음식"  # search_places에서 친구 카드에 적은 음식을 찾을 때 쓰는 종류
 
 
@@ -284,7 +286,7 @@ class Debate:
         self.topics: dict[str, str] = {}
         self.topic_lock = threading.Lock()  # 친구 셋이 동시에 물어본다
         self.keywords: dict[str, list[str]] = {f.name: [] for f in meeting.friends}
-        self.craved: dict[str, set[str]] = {f.name: set() for f in meeting.friends}  # 땡기는 음식을 파는 곳의 id
+        self.craved: dict[str, dict[str, None]] = {f.name: {} for f in meeting.friends}  # 땡기는 음식을 파는 곳의 id. 후기 글이 많은 순서
         self.craving_asked: set[str] = set()  # 땡기는 음식을 빠뜨려 한 번 돌려보낸 친구
         self.hours = LENGTHS[meeting.length]
         self.homes = {}
@@ -448,7 +450,7 @@ class Debate:
                     if rows and self.meeting.length != "한잔까지" and not (rows := [p for p in rows if p["kind"] != "술집"]):
                         self.craving_asked.add(me)
                         return f"{craving}은(는) 술집에만 있는데 이번 약속은 술집에 가지 않습니다. 다른 종류로 코스를 짜세요."
-                    self.craved[me].update(p["id"] for p in rows)
+                    self.craved[me].update(dict.fromkeys(p["id"] for p in rows))
                 else:
                     rows = places.search(center, kind, radius_m, menu)
             except httpx.HTTPError:
@@ -479,10 +481,22 @@ class Debate:
             if problem := self.area_problem(friend, center):
                 return problem
             chosen = [p for p in chosen if places.distance_km(center, p) <= 3]
-            if friend.craving.strip() and me not in self.craving_asked and not any(p["id"] in self.craved[me] for p in chosen):
+            # 이 동네에서 찾은 땡기는 음식은 빼먹어도 넣어 준다.
+            near = [p for i in self.craved[me] if places.distance_km(center, p := self.found[i]) <= 1.5]
+            if friend.craving.strip() and me not in self.craving_asked and not near:
                 self.craving_asked.add(me)
-                return f"땡기는 음식({friend.craving})이 후보에 없습니다. search_places에서 kind를 '{CRAVING}'으로 찾아 한두 곳을 맨 앞에 넣으세요."
+                return f"이 동네에서 땡기는 음식({friend.craving})을 아직 찾지 않았습니다. search_places에서 kind를 '{CRAVING}'으로 먼저 찾으세요."
+            ids = {p["id"] for p in chosen}
+            extra = [p for p in near[:4] if p["id"] not in ids][:max(0, 3 - len(ids & set(self.craved[me])))]
+            costs = {p["id"]: USUAL_COST[p["kind"]] for p in extra} | costs
+            chosen = extra + chosen
+            # 예산이 빠듯하면 조합이 아예 없어지므로 그대로 둔다.
+            if self.meeting.budget >= 30000:
+                costs |= {p["id"]: max(costs[p["id"]], LEAST_COST.get(kind_of(p), 0)) for p in chosen}
             plan = self.best_plan(chosen, costs, self.craved[me])
+            if plan and near and me not in self.craving_asked and not any(p["id"] in self.craved[me] for p in plan[0]):
+                self.craving_asked.add(me)
+                return f"땡기는 음식({friend.craving})을 넣으면 시간이나 예산이 맞지 않습니다. 무료이거나 짧게 들르는 후보를 더 넣어 다시 내세요."
             if plan is None:
                 return self.plan_advice(chosen, costs)
             stops, rows = plan
@@ -762,9 +776,17 @@ class Debate:
         return any(w["떳떳함"] for w in self.all_weaknesses(me, topic))
 
     def courses_text(self) -> str:
+        cravings = {f.name: f.craving.strip() for f in self.meeting.friends}
+
+        def craving_in(c: dict) -> str:
+            """이 친구가 땡긴다고 한 음식이 코스에 실제로 있는지. 진행자가 없는 음식을 칭찬하지 않게 한다."""
+            food = cravings[c["friend"]]
+            place = next((x["name"] for x in c["stops"] if x["id"] in self.craved[c["friend"]]), None)
+            return "" if not food else f"{food}: {place}에서 먹는다" if place else f"{food}: 이 코스에 없다"
+
         return json.dumps(
             [{"친구": c["friend"], "동네": c["area"], "주장": c["claim"], "1인 비용": c["cost"],
-              "출발지에서 직선거리(km)": c["travel_km"],
+              "출발지에서 직선거리(km)": c["travel_km"], "땡기는 음식": craving_in(c),
               "장소": [{"도착": s["at"], "이름": s["name"], "분류": s["category"]} for s in c["stops"]],
               "이 코스가 받은 반박": [r["line"] for r in self.rebuttals.values() if r["target"] == c["friend"]]}
              for c in self.courses.values()],
@@ -890,7 +912,7 @@ MODERATOR_PROMPT = """당신은 친구 셋의 약속 장소 토론을 이끄는 
 채점 기준(0~10점). 코스끼리 차이가 드러나게 점수를 벌리세요.
 {criteria}
 
-이유는 두 문장입니다. 첫 문장은 이 코스의 좋은 점, 둘째 문장은 아쉬운 점을 처음 보는 사람도 알아듣게 쓰세요. '반박에서'처럼 토론 과정을 설명하지 말고, 다른 코스의 내용을 섞지 마세요. read_debate에 있는 장소와 숫자만 쓰세요. 거기에 없는 일은 지어내지 마세요. 목소리가 큰 친구가 아니라 세 명 모두에게 나은 코스에 높은 점수를 주세요."""
+이유는 두 문장입니다. 첫 문장은 이 코스의 좋은 점, 둘째 문장은 아쉬운 점을 처음 보는 사람도 알아듣게 쓰세요. '반박에서'처럼 토론 과정을 설명하지 말고, 다른 코스의 내용을 섞지 마세요. read_debate에 있는 장소와 숫자만 쓰세요. 거기에 없는 일은 지어내지 마세요. '땡기는 음식'이 이 코스에 없으면 챙겼다고 쓰지 마세요. 목소리가 큰 친구가 아니라 세 명 모두에게 나은 코스에 높은 점수를 주세요."""
 
 
 def run(meeting: Meeting, on_event: Callable[[dict], None] = lambda e: None) -> dict:
