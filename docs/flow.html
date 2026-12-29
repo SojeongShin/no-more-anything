@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- README의 작동 순서 그림(docs/images/flow.png) 원본. 고친 뒤 브라우저에서 열어 다시 캡처한다. -->
+<html lang="ko">
+<meta charset="utf-8">
+<title>아무거나 금지 작동 순서</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=block">
+<style>
+  :root { --ink: #46405f; --line: #a79fc4; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 900px; padding: 28px 108px 28px 28px; background: #fff; color: var(--ink); font: 21px/1.4 Jua, sans-serif; word-break: keep-all; position: relative; }
+  section { background: #f6f3fc; border-radius: 28px; padding: 16px 26px 26px; }
+  h2 { font-size: 24px; font-weight: 400; text-align: center; margin-bottom: 14px; }
+  .row { display: flex; justify-content: center; align-items: center; }
+  .card { width: 204px; height: 122px; border-radius: 22px; display: flex; flex-direction: column; justify-content: center; text-align: center; border: 3px solid transparent; font-size: 19px; }
+  .card b { font-weight: 400; font-size: 24px; margin-bottom: 2px; }
+  .user { background: #ffe9a8; } .host { background: #ffcdd6; } .friend { background: #c3e0ff; }
+  .editor { background: #dccffb; } .code { background: #fff; border: 3px dashed #cdc5e3; }
+  .right { width: 50px; } .down { display: block; margin: 5px auto; }
+  svg { fill: none; stroke: var(--line); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  #loop { position: absolute; left: 0; top: 0; stroke: #f39aab; }
+  #again { position: absolute; right: 14px; width: 72px; padding: 8px 0; border-radius: 18px; background: #ffcdd6; text-align: center; line-height: 1.2; }
+</style>
+<body>
+<script>
+const right = '<svg class="right" viewBox="0 0 50 24"><path d="M9 12H40M31 4l9 8-9 8"/></svg>';
+const down = '<svg class="down" width="30" height="38"><path d="M15 4v28M6 23l9 10 9-10"/></svg>';
+const steps = [
+  ["준비", ["user", "🙋 사용자", "약속 정보와<br>친구 카드 입력"], ["host", "🔨 진행자", "약속 시간의<br>날씨 확인"]],
+  ["1라운드: 주장", ["friend", "💬 친구 셋", "장소 검색하고<br>후보 제출"], ["code", "⚙️ 코드", "시간, 예산에<br>맞는 코스 확정"], ["friend", "💬 친구 셋", "확정된 코스를<br>주장"]],
+  ["2라운드: 반박", ["code", "⚙️ 코드", "상대 코스의<br>약점 정리"], ["friend", "💬 친구 셋", "약점을 골라<br>반박"], ["editor", "🔍 검토 담당", "사실 확인하고<br>대사 다듬기"]],
+  ["판결", ["host", "🔨 진행자", "취향과 날씨<br>채점"], ["code", "⚙️ 코드", "총점 계산해<br>1~3위 결정"], ["user", "🙋 사용자", "결과 공유 또는<br>이의 있음!"]],
+];
+document.body.innerHTML = steps.map(([title, ...cards]) => `<section><h2>${title}</h2><div class="row">${
+  cards.map(([kind, who, what]) => `<div class="card ${kind}"><b>${who}</b>${what}</div>`).join(right)}</div></section>`).join(down)
+  + '<svg id="loop"></svg><div id="again">이의<br>있음!</div>';
+// 판결에서 준비로 돌아가는 화살표
+const box = (n) => document.querySelectorAll("section")[n];
+const mid = (n) => box(n).offsetTop + box(n).offsetHeight / 2, x = box(0).offsetLeft + box(0).offsetWidth;
+const loop = document.getElementById("loop"), again = document.getElementById("again");
+loop.setAttribute("width", 900); loop.setAttribute("height", document.body.offsetHeight);
+loop.innerHTML = `<path d="M${x + 6} ${mid(3)}h24q20 0 20-20V${mid(0) + 20}q0-20-20-20H${x + 9}M${x + 19} ${mid(0) - 9}l-11 9 11 9"/>`;
+again.style.top = (mid(0) + mid(3)) / 2 - again.offsetHeight / 2 + "px";
+</script>
+</body>
+</html>

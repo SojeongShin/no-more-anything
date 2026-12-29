@@ -39,41 +39,9 @@
 
 ## 어떻게 돌아가나요
 
-```mermaid
-flowchart TD
-    subgraph S0["준비"]
-        direction LR
-        A["<b>사용자</b><br/>약속 정보와<br/>친구 카드 입력"] --> B["<b>진행자</b><br/>약속 시간의<br/>날씨 확인"]
-    end
-    subgraph S1["1라운드: 주장"]
-        direction LR
-        C["<b>친구 셋</b><br/>장소 검색하고<br/>후보 제출"] --> D["<b>코드</b><br/>시간, 예산에<br/>맞는 코스 확정"] --> E["<b>친구 셋</b><br/>확정된 코스를<br/>주장"]
-    end
-    subgraph S2["2라운드: 반박"]
-        direction LR
-        F["<b>코드</b><br/>상대 코스의<br/>약점 정리"] --> G["<b>친구 셋</b><br/>약점을 골라<br/>반박"] --> H["<b>검토 담당</b><br/>사실 확인하고<br/>대사 다듬기"]
-    end
-    subgraph S3["판결"]
-        direction LR
-        I["<b>진행자</b><br/>취향과 날씨<br/>채점"] --> J["<b>코드</b><br/>총점 계산해<br/>1~3위 결정"] --> K["<b>사용자</b><br/>결과 공유 또는<br/>이의 있음!"]
-    end
-    S0 --> S1 --> S2 --> S3
+<img src="docs/images/flow.png" width="640" alt="작동 순서. 준비: 사용자가 약속 정보와 친구 카드를 입력하고 진행자가 날씨를 확인한다. 1라운드: 친구 셋이 장소를 검색해 후보를 내면 코드가 시간과 예산에 맞는 코스를 확정하고, 친구 셋이 주장한다. 2라운드: 코드가 상대 코스의 약점을 정리하면 친구 셋이 반박하고, 검토 담당이 대사를 다듬는다. 판결: 진행자가 취향과 날씨를 채점하고 코드가 1~3위를 정한다. 사용자가 이의를 내면 준비부터 다시 한다.">
 
-    classDef user fill:#171A2B,stroke:#171A2B,color:#FFFFFF
-    classDef host fill:#D3212F,stroke:#D3212F,color:#FFFFFF
-    classDef friend fill:#1F50C8,stroke:#1F50C8,color:#FFFFFF
-    classDef editor fill:#8A3A9E,stroke:#8A3A9E,color:#FFFFFF
-    classDef code fill:#FFFFFF,stroke:#6B7285,color:#171A2B
-    classDef round fill:#E9EDF6,stroke:#C3CADB,color:#171A2B
-    class A,K user
-    class B,I host
-    class C,E,G friend
-    class H editor
-    class D,F,J code
-    class S0,S1,S2,S3 round
-```
-
-색은 맡은 쪽을 나타냅니다. 검정은 사용자, 빨강은 진행자, 파랑은 친구 셋, 보라는 대사 검토 담당이고, 흰색은 AI가 아닌 코드입니다. **이의 있음!** 을 누르면 이의를 반영해 준비 단계부터 다시 토론합니다.
+분홍, 하늘, 보라 칸은 AI 에이전트가, 점선 칸은 코드가, 노란 칸은 사용자가 하는 일입니다. **이의 있음!** 을 누르면 이의를 반영해 다시 토론합니다.
 
 **거리, 시간, 예산처럼 정답이 있는 일은 코드가, 취향과 말투는 AI가 맡습니다.** 이렇게 나눈 이유는 [개발 이슈 문서](docs/개발_이슈.md)에 정리했습니다.
 
