@@ -1,6 +1,6 @@
 # 아무거나 금지
 
-> 친구들 대신 싸워서 약속 장소를 정해 주는 AI 토론단
+> 친구들 대신 티격태격하며 약속 장소를 골라 주는 AI 토론단
 
 약속을 잡을 때마다 "아무거나"만 나오는 친구들을 위한 웹 서비스입니다. 친구 3명의 MBTI와 버릇을 닮은 AI 셋이 각자 코스를 주장하고 서로 반박하면, 진행자 AI가 1~3위를 근거와 함께 정해 줍니다.
 
@@ -29,7 +29,7 @@
 | 진행자 | `get_weather` | 약속 시간의 날씨 확인 |
 | 진행자 | `read_debate` | 지금까지 나온 코스와 반박 읽기 |
 | 친구 | `my_turn` | 지금 할 일과 반박 소재 확인 |
-| 친구 | `search_places` | 실제 장소 검색 |
+| 친구 | `search_places` | 가게 이름이 아니라 카카오 분류로 실제 장소 검색 |
 | 친구 | `submit_course` | 코스 제출. 예산, 거리, 식사 시간 등이 맞지 않으면 거절 |
 | 친구 | `submit_rebuttal` | 반박 제출 |
 | 대사 검토 담당 | `read_lines`, `submit_lines` | 반박과 사실을 대조하고 다듬은 대사 제출 |
@@ -86,7 +86,8 @@ Vercel에서 이 저장소를 불러온 뒤, 환경변수에 `OPENAI_API_KEY`와
 
 | 파일 | 바꿀 수 있는 것 |
 |---|---|
-| [keywords.csv](settings/keywords.csv) | MBTI와 버릇별 성향, 검색 키워드 예시, 반박 소재 |
+| [keywords.csv](settings/keywords.csv) | MBTI와 버릇별 성향, 좋아하는 장소 종류, 반박 소재 |
+| [categories.csv](settings/categories.csv) | 장소 종류마다 어떤 카카오 분류를 쓸지 |
 | [weights.csv](settings/weights.csv) | 순위 배점 |
 | [hubs.csv](settings/hubs.csv) | 만날 동네 후보 |
 | [exclude.csv](settings/exclude.csv) | 추천에서 뺄 장소 이름 |

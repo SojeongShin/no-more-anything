@@ -3,6 +3,7 @@
 import csv
 import math
 import os
+import random
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -10,11 +11,8 @@ from pathlib import Path
 import httpx
 
 FRANCHISES = ("스타벅스", "투썸", "이디야", "메가MGC", "메가커피", "컴포즈", "빽다방", "공차", "할리스",
-              "파스쿠찌", "맥도날드", "버거킹", "롯데리아", "맘스터치", "파리바게뜨", "던킨", "배스킨라빈스")
-
-# 약속 장소가 될 수 없는 분류
-NOT_OUTING = ("부동산", "사회,공공기관", "교통,수송", "교육,학문", "서비스,산업", "의료,건강", "금융,보험",
-              "가정,생활 > 통신판매", "가정,생활 > 전자제품")
+              "파스쿠찌", "커피빈", "폴바셋", "더벤티", "매머드", "엔제리너스", "탐앤탐스", "잠바주스", "디저트39", "설빙",
+              "맥도날드", "버거킹", "롯데리아", "맘스터치", "파리바게뜨", "던킨", "배스킨라빈스")
 
 WEATHER = {
     0: "맑음", 1: "대체로 맑음", 2: "구름 조금", 3: "흐림", 45: "안개", 48: "안개",
@@ -80,24 +78,45 @@ def stations_near(center: dict) -> list[str]:
     return names[:8]
 
 
-def _excluded_words() -> list[str]:
-    with open(Path(__file__).parent / "settings" / "exclude.csv", encoding="utf-8-sig", newline="") as f:
-        return [row[0].strip() for row in list(csv.reader(f))[1:] if row and row[0].strip()]
+def _settings(name: str) -> list[dict]:
+    with open(Path(__file__).parent / "settings" / name, encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
 
 
-def _is_outing(place: dict, excluded: list[str]) -> bool:
-    if any(word in place["name"] for word in excluded):
-        return False
-    if "도서관" in place["category"]:
-        return True
-    return not place["category"].startswith(NOT_OUTING)
+def kinds() -> dict[str, dict]:
+    """찾을 수 있는 장소 종류. settings/categories.csv의 카카오 분류로 정한다."""
+    def words(text: str | None) -> list[str]:
+        return [w.strip() for w in (text or "").split("/") if w.strip()]
+
+    return {
+        r["종류"].strip(): {"in": words(r["카카오 분류"]), "out": words(r["빼는 분류"]),
+                          "group": (r["그룹 코드"] or "").strip(), "seeds": words(r["모으는 말"])}
+        for r in _settings("categories.csv") if (r["종류"] or "").strip() and words(r["카카오 분류"])
+    }
 
 
-def search(area: dict, keyword: str, radius_m: int) -> list[dict]:
-    """area 주변의 장소. 흔한 프랜차이즈는 뒤로 보낸다."""
-    found = _kakao(query=keyword, x=area["lon"], y=area["lat"], radius=radius_m)
-    excluded = _excluded_words()
-    found = [p for p in found if _is_outing(p, excluded)]
+def search(area: dict, kind: str, radius_m: int, menu: str = "") -> list[dict]:
+    """area 주변에서 카카오 분류가 kind인 장소. 가게 이름은 보지 않는다.
+
+    menu(마라탕 등)는 카카오 분류에 없어서 그 말로 찾은 뒤 분류로 거른다.
+    """
+    rule = kinds()[kind]
+    where = {"x": area["lon"], "y": area["lat"], "radius": radius_m}
+    if menu:
+        found = _kakao(query=menu, **where)
+    else:
+        found = [p for word in rule["seeds"] for p in _kakao(query=word, **where)]
+        if rule["group"]:
+            found += [p for n in (1, 2, 3) for p in _kakao("category", category_group_code=rule["group"], page=n, **where)]
+        # 매번 같은 곳만 나오지 않게 섞는다.
+        random.shuffle(found)
+    excluded = [r[key].strip() for r in _settings("exclude.csv") if (key := next(iter(r))) and (r[key] or "").strip()]
+    found = [
+        p for p in {p["id"]: p for p in found}.values()
+        if any(w in p["category"] for w in rule["in"]) and not any(w in p["category"] for w in rule["out"])
+        and not any(w in p["name"] for w in excluded)
+    ]
+    # 흔한 프랜차이즈는 뒤로 보낸다.
     return sorted(found, key=lambda p: any(f in p["name"] for f in FRANCHISES))
 
 

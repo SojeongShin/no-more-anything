@@ -143,7 +143,7 @@ def type_of(place: dict) -> str:
 
 
 # 상대를 부르는 말. '네 곳', '네 시'처럼 숫자로 쓴 '네'는 뺀다.
-YOU = re.compile(r"(?<![가-힣])(?:너(?:는|를|도|만|의|네|희|한테|한텐|랑|보다|처럼|야|나)?|넌|널|니가|네가|네(?! ?(?:곳|군데|시|명|번|개|가지|시간)))(?![가-힣])")
+YOU = re.compile(r"(?<![가-힣])(?:너(?:는|가|를|도|만|의|네|희|한테|한텐|랑|보다|처럼|야|나)?|넌|널|니가|네가|네(?! ?(?:곳|군데|시|명|번|개|가지|시간)))(?![가-힣])")
 # 상대가 동네를 고집한다고 놀리는 말. 내 동네, 우리 동네는 제외한다.
 OWN_TOWN = re.compile(r"(?:자기|너의|너네|너희|너|네|니) ?동네|(?<!내 )(?<!내)(?<!우리 )(?<!우리)동네(?:만|부터| ?고집)")
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
@@ -193,7 +193,7 @@ def persona(friend: Friend) -> str:
     lines = []
     for row in read_settings("keywords.csv"):
         if (row["구분"] == "MBTI" and row["값"] in friend.mbti) or (row["구분"] == "버릇" and row["값"] == friend.habit):
-            examples = f" (키워드 예시: {row['키워드 예시']})" if row["키워드 예시"] else ""
+            examples = f" (좋아하는 장소 예시: {row['키워드 예시']})" if row["키워드 예시"] else ""
             lines.append(f"- {row['값']}: {row['성향']}{examples}")
     return "\n".join(lines)
 
@@ -223,6 +223,8 @@ class Debate:
         self.drafts: dict[str, str] = {}  # 검토 전 반박
         self.reviewed = False
         self.review_tries = 0
+        self.asked = 0  # 빠진 반박을 다시 시킨 횟수
+        self.rejected = {f.name: 0 for f in meeting.friends}  # 반박이 거절된 횟수
         self.weather: list[dict] = []
         self.topics: dict[str, str] = {}
         self.topic_lock = threading.Lock()  # 친구 셋이 동시에 물어본다
@@ -309,19 +311,25 @@ class Debate:
         me = friend.name
         stubborn = "자기 동네" in friend.habit
 
-        def search_places(area: str, keyword: str, radius_m: int = 1000) -> str:
-            """동네(area) 주변에서 keyword로 실제 장소를 찾는다. keyword는 '북카페', '마라탕'처럼 구체적인 종류 하나."""
+        def search_places(area: str, kind: str, menu: str = "", radius_m: int = 1000) -> str:
+            """동네(area) 주변에서 분류가 kind인 실제 장소를 찾는다. kind는 정해진 종류 중 하나. menu는 식당이나 술집을 찾을 때만 쓰는 음식이나 술 종류(마라탕, 이자카야)."""
+            kind, menu = kind.strip(), menu.strip()[:30]
+            if kind not in places.kinds():
+                return f"없는 종류입니다. 이 중에서 고르세요: {', '.join(places.kinds())}"
+            if kind not in ("식당", "술집") or menu in ("없음", "아무거나", "식당", "술집"):
+                menu = ""
             try:
                 center = places.find_area(area[:30])
                 if center is None:
                     return "동네를 찾지 못했습니다. 근처 역 이름으로 다시 찾으세요."
-                rows = places.search(center, keyword[:30], max(300, min(radius_m, 3000)))
+                rows = places.search(center, kind, max(300, min(radius_m, 3000)), menu)
             except httpx.HTTPError:
                 return "장소 검색에 실패했습니다. 다시 시도하세요."
+            keyword = menu or kind
             self.keywords[me].append(f"{area} {keyword}")
             self.on_event({"type": "search", "friend": me, "area": area, "keyword": keyword})
             if not rows:
-                return "결과가 없습니다. 더 짧고 구체적인 키워드로 바꾸세요."
+                return "이 근처에는 없습니다. radius_m을 2000으로 넓히거나 다른 종류로 찾으세요."
             self.found.update({p["id"]: p for p in rows})
             return json.dumps(
                 [{"id": p["id"], "이름": p["name"], "분류": p["category"], "주소": p["address"],
@@ -345,7 +353,10 @@ class Debate:
                 return f"서로 다른 장소를 정확히 {self.count}곳 고르세요."
             hops = [places.distance_km(a, b) for a, b in zip(chosen, chosen[1:])]
             if max(hops) > MAX_HOP_KM:
-                return f"다음 장소까지 {max(hops):.1f}km입니다. {MAX_HOP_KM}km 안에서 고르세요."
+                return f"다음 장소까지 {max(hops):.1f}km입니다. {MAX_HOP_KM}km 안에서 고르세요. 모두 '중심에서(m)'가 700 이하인 곳으로 고르면 됩니다."
+            center = places.find_area(area[:30])
+            if center is None or places.distance_km(center, chosen[0]) > 3:
+                return f"'{area}'은(는) 고른 장소가 있는 동네가 아닙니다. area에 장소를 찾을 때 쓴 동네 이름을 쓰세요."
             rows = timetable(self.meeting.when, self.hours, chosen)
             if problem := self.order_problem(chosen, rows):
                 return problem
@@ -401,9 +412,11 @@ class Debate:
                 return "아직 모두 제출하지 않았습니다. 지금은 1라운드입니다."
             if target == me or target not in self.courses:
                 return "다른 친구의 이름을 쓰세요."
-            if me in self.rebuttals:
-                return "이미 반박했습니다. 여기서 끝내세요."
-            if problem := self.rebuttal_problem(me, target, line):
+            if me in self.rebuttals or self.reviewed:
+                return "이미 반박이 끝났습니다. 여기서 끝내세요."
+            # 세 번째부터는 받아 두고 검토 담당에게 맡긴다. 끝없이 거절하면 토론이 멈춘다.
+            if (problem := self.rebuttal_problem(me, target, line)) and self.rejected[me] < 2:
+                self.rejected[me] += 1
                 return problem
             self.rebuttals[me] = {"friend": me, "target": target, "topic": self.topic_for(me), "line": line}
             self.drafts[me] = line
@@ -420,6 +433,9 @@ class Debate:
             return f"{target}에게 직접 말하듯 '너'를 넣어 다시 쓰세요."
         if len(third) > 1 and third in line:
             return f"지금은 {target}에게만 말하세요. {third} 얘기는 빼세요."
+        if place := self.foreign_place(target, line):
+            mine = ", ".join(x["name"] for x in self.courses[target]["stops"])
+            return f"'{place}'은(는) {target}의 코스에 없습니다. {target}의 코스는 {mine}입니다. 이 코스만 두고 다시 쓰세요."
         # 상대의 버릇도 아니고 실제로 상대의 동네도 아닌데 동네 고집을 놀리면 사실이 틀린다.
         habit = next(f.habit for f in self.meeting.friends if f.name == target)
         if "자기 동네" not in habit and self.courses[target]["travel_km"][target] > 2 and OWN_TOWN.search(line):
@@ -430,6 +446,28 @@ class Debate:
             return f"이번 소재는 '{topic}'입니다. 거리 얘기를 빼고 다시 쓰세요."
         return None
 
+    def foreign_place(self, target: str, line: str) -> str | None:
+        """상대의 코스에 없는데 다른 코스에서 가져온 가게 이름을 찾는다. '달무티 교대점'은 '달무티'로 줄여 말해도 잡는다."""
+        def squeeze(text: str) -> str:
+            return text.replace(" ", "").lower()
+
+        course = self.courses[target]
+        theirs = squeeze(" ".join([course["area"], course["claim"], *(x["name"] for x in course["stops"])]))
+        said = squeeze(line)
+        for n, c in self.courses.items():
+            if n == target:
+                continue
+            for stop in c["stops"]:
+                for name in (stop["name"], stop["name"].split()[0]):
+                    key = squeeze(name)
+                    if len(key) >= 3 and key in said and key not in theirs:
+                        return name
+        return None
+
+    def rebuttals_done(self) -> bool:
+        """반박이 모두 나왔거나, 세 번 다시 시켜도 안 나와서 건너뛰기로 했으면 True."""
+        return len(self.rebuttals) == 3 or self.asked > 3
+
     def publish_rebuttals(self) -> None:
         """검토가 끝난 반박을 화면으로 내보낸다."""
         self.reviewed = True
@@ -439,7 +477,7 @@ class Debate:
     def editor_tools(self) -> list:
         def read_lines() -> str:
             """검토할 반박 대사와 사실을 읽는다. 맨 먼저 호출한다."""
-            if len(self.rebuttals) < 3:
+            if not self.rebuttals_done():
                 return "반박이 아직 모두 나오지 않았습니다. 여기서 끝내세요."
             if self.reviewed:
                 return "이미 검토했습니다. 여기서 끝내세요."
@@ -459,8 +497,8 @@ class Debate:
             return json.dumps({"1인 예산": self.meeting.budget, "날씨": self.weather, "반박": rows}, ensure_ascii=False)
 
         def submit_lines(lines: list[Fix]) -> str:
-            """검토를 마친 반박 세 개를 한 번에 낸다."""
-            if len(self.rebuttals) < 3 or self.reviewed:
+            """검토를 마친 반박을 한 번에 낸다."""
+            if not self.rebuttals_done() or self.reviewed:
                 return "지금은 검토할 대사가 없습니다. 여기서 끝내세요."
             self.review_tries += 1
             fixed = {x.friend: x.line.strip() for x in lines if x.friend in self.rebuttals}
@@ -475,7 +513,7 @@ class Debate:
                     self.rebuttals[n]["line"] = line
             # 두 번째에도 규칙에 어긋난 대사는 원래 대사를 쓴다.
             if problems and self.review_tries < 2:
-                return "고쳐서 세 개를 모두 다시 내세요.\n" + "\n".join(problems)
+                return "고쳐서 모두 다시 내세요.\n" + "\n".join(problems)
             self.publish_rebuttals()
             return "검토를 마쳤습니다. 여기서 끝내세요."
 
@@ -514,6 +552,10 @@ class Debate:
         """아직 끝나지 않은 일. 토론이 모두 끝났으면 None."""
         for label, done in (("1라운드 코스", self.courses), ("2라운드 반박", self.rebuttals)):
             missing = [f"friend_{i}({f.name})" for i, f in enumerate(self.meeting.friends, 1) if f.name not in done]
+            if missing and done is self.rebuttals and self.courses:
+                self.asked += 1
+                if self.rebuttals_done():
+                    continue
             if missing:
                 return f"{label}가 빠졌습니다. task로 맡기세요: {', '.join(missing)}"
         if not self.reviewed:
@@ -574,8 +616,9 @@ FRIEND_PROMPT = """당신은 약속 장소를 두고 토론하는 친구 '{name}
 1라운드
 1. {area_rule}
 2. search_places를 {count}번쯤 하세요. 땡기는 음식이 있으면 그것부터 찾으세요.
-   키워드 예시는 참고만 하고, 날씨와 상황에 맞게 바꾸거나 새로 만드세요.
-   '감성', '분위기 좋은' 대신 '북카페', '전시'처럼 구체적인 종류로 찾으세요.
+   kind는 이 중에서 고르세요: {kinds}. 가게 이름이 아니라 카카오 분류로 찾습니다.
+   좋아하는 장소 예시는 참고만 하고, 날씨와 상황에 맞게 다른 종류도 고르세요.
+   땡기는 음식은 kind를 '식당'으로 하고 menu에 쓰세요.
    {time_rule}
    전시와 소품샵은 저녁 7시 전에 끝나야 합니다. 그 뒤에는 보드게임카페, 방탈출카페, 볼링장, 영화관, 카페처럼 밤에도 갈 만한 곳을 고르세요.
 3. 분류를 보고 친구끼리 놀러 갈 수 있는 곳만 고르세요. 시공업체, 사무실, 학원은 빼세요.
@@ -658,7 +701,7 @@ def run(meeting: Meeting, on_event: Callable[[dict], None] = lambda e: None) -> 
         "가볍게": "카페, 전시, 놀거리처럼 가볍게 들를 곳 위주로 고르세요. 술집은 넣지 마세요.",
         "저녁까지": "식당 한 곳을 꼭 넣고, 저녁 약속이면 저녁 6시쯤 도착하게 놓으세요. 술집은 넣지 마세요.",
         "한잔까지": ("식당 한 곳과 술집 한 곳을 꼭 넣으세요. 술집은 맨 마지막이고, 식사는 저녁 6시쯤 도착하게 그 바로 앞에 놓으세요. "
-                 "오후 6시 이후에 만나면 식사를 맨 앞에 놓으세요. 술집 키워드 예시: 이자카야, 포차, 와인바, 칵테일바, 호프."),
+                 "오후 6시 이후에 만나면 식사를 맨 앞에 놓으세요. 술집은 menu에 이자카야, 포차, 와인바, 칵테일바처럼 써도 됩니다."),
     }[meeting.length]
     subagents = [
         {
@@ -667,7 +710,7 @@ def run(meeting: Meeting, on_event: Callable[[dict], None] = lambda e: None) -> 
             "system_prompt": FRIEND_PROMPT.format(
                 name=f.name, home=f.home, mbti=f.mbti, habit=f.habit, craving=f.craving or "없음",
                 persona=persona(f), when=when, budget=meeting.budget, tone=meeting.tone,
-                tone_rule=TONES[meeting.tone], objection=objection, hours=debate.hours, count=debate.count, time_rule=time_rule, area_rule=area_rule(i, f),
+                tone_rule=TONES[meeting.tone], objection=objection, hours=debate.hours, count=debate.count, time_rule=time_rule, kinds=", ".join(places.kinds()), area_rule=area_rule(i, f),
                 others=", ".join(o.name for o in meeting.friends if o is not f),
             ),
             "tools": debate.friend_tools(f),
@@ -700,9 +743,10 @@ def run(meeting: Meeting, on_event: Callable[[dict], None] = lambda e: None) -> 
         # 발언이 빠진 채 채점했으면 이어서 다시 시킨다.
         messages = [*state["messages"], {"role": "user", "content": f"{todo} 끝나면 다시 채점하세요."}]
     else:
-        if len(debate.rebuttals) < 3:
+        if len(debate.courses) < 3 or not state.get("structured_response"):
             raise ValueError("토론이 끝나지 않았습니다.")
-        debate.publish_rebuttals()  # 검토만 실패했으면 원래 대사로 진행한다
+        if not debate.reviewed:
+            debate.publish_rebuttals()  # 반박이나 검토가 빠졌으면 나온 대사만으로 진행한다
     ranking = debate.rank(state["structured_response"])
     weights = {r["항목"]: float(r["배점"]) for r in read_settings("weights.csv")}
     result = {"weights": weights, "id": uuid.uuid4().hex[:8], "ranking": ranking, "rebuttals": list(debate.rebuttals.values()),
@@ -732,7 +776,7 @@ def write_log(meeting: Meeting, debate: Debate, result: dict) -> None:
             "근거": r["reason"], "주장": r["claim"],
             "받은반박": " / ".join(f"{b['friend']}: {b['line']}" for b in result["rebuttals"] if b["target"] == f.name),
             "걸린초": result["seconds"], "이의": meeting.objection, "반박소재": debate.topics.get(f.name, ""),
-            "검토전반박": debate.drafts[f.name], "검토후반박": debate.rebuttals[f.name]["line"], "내메모": "",
+            "검토전반박": debate.drafts.get(f.name, ""), "검토후반박": debate.rebuttals.get(f.name, {}).get("line", ""), "내메모": "",
         })
     LOG_FILE.parent.mkdir(exist_ok=True)
     with _log_lock:
