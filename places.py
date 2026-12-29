@@ -12,7 +12,7 @@ import httpx
 
 FRANCHISES = ("스타벅스", "투썸", "이디야", "메가MGC", "메가커피", "컴포즈", "빽다방", "공차", "할리스",
               "파스쿠찌", "커피빈", "폴바셋", "더벤티", "매머드", "엔제리너스", "탐앤탐스", "잠바주스", "디저트39", "설빙",
-              "맥도날드", "버거킹", "롯데리아", "맘스터치", "파리바게뜨", "던킨", "배스킨라빈스")
+              "맥도날드", "버거킹", "롯데리아", "맘스터치", "파리바게뜨", "던킨", "배스킨라빈스", "뚜레쥬르", "파리크라상", "크리스피크림")
 
 WEATHER = {
     0: "맑음", 1: "대체로 맑음", 2: "구름 조금", 3: "흐림", 45: "안개", 48: "안개",
@@ -102,6 +102,29 @@ def _kinds(_changed: int) -> dict[str, dict]:
     }
 
 
+def food_kind(category: str) -> str:
+    """음식점 분류를 식당, 카페, 술집으로 나눈다. 빵집과 도넛 가게 같은 간식은 카페로 본다."""
+    return "술집" if "술집" in category else "카페" if "카페" in category or "간식" in category else "식당"
+
+
+def _excluded(name: str, words: list[str]) -> bool:
+    return any(w in name for w in words)
+
+
+def _exclude_words() -> list[str]:
+    return [r[key].strip() for r in _settings("exclude.csv") if (key := next(iter(r))) and (r[key] or "").strip()]
+
+
+def search_craving(area: dict, craving: str, radius_m: int) -> list[dict]:
+    """땡기는 음식을 파는 곳. 소금빵이면 카페, 와인이면 술집처럼 카카오 분류에 따라 종류를 붙인다."""
+    excluded = _exclude_words()
+    found = _kakao(query=craving, x=area["lon"], y=area["lat"], radius=radius_m)
+    found = [{**p, "kind": food_kind(p["category"])} for p in found
+             if p["category"].startswith("음식점") and not _excluded(p["name"], excluded)]
+    # 프랜차이즈는 다른 곳이 하나도 없을 때만 보여 준다.
+    return [p for p in found if not _excluded(p["name"] + p["category"], FRANCHISES)] or found
+
+
 def search(area: dict, kind: str, radius_m: int, menu: str = "") -> list[dict]:
     """area 주변에서 카카오 분류가 kind인 장소. 가게 이름은 보지 않는다.
 
@@ -117,11 +140,11 @@ def search(area: dict, kind: str, radius_m: int, menu: str = "") -> list[dict]:
             found += [p for n in (1, 2, 3) for p in _kakao("category", category_group_code=rule["group"], page=n, **where)]
         # 매번 같은 곳만 나오지 않게 섞는다.
         random.shuffle(found)
-    excluded = [r[key].strip() for r in _settings("exclude.csv") if (key := next(iter(r))) and (r[key] or "").strip()]
+    excluded = _exclude_words()
     found = [
         {**p, "kind": kind} for p in {p["id"]: p for p in found}.values()
         if any(w in p["category"] for w in rule["in"]) and not any(w in p["category"] for w in rule["out"])
-        and not any(w in p["name"] for w in excluded)
+        and not _excluded(p["name"], excluded)
     ]
     # 흔한 프랜차이즈는 뒤로 보낸다.
     return sorted(found, key=lambda p: any(f in p["name"] for f in FRANCHISES))

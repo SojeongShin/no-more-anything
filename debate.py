@@ -7,6 +7,7 @@
 예시 실행: ../.venv/bin/python debate.py [순한맛|중간맛|매운맛]
 """
 
+import collections
 import csv
 import difflib
 import itertools
@@ -123,7 +124,7 @@ def kind_of(place: dict) -> str:
     if "술집" in category:
         return "술집"
     if category.startswith("음식점"):
-        return "카페" if "카페" in category else "식사"
+        return "카페" if places.food_kind(category) == "카페" else "식사"
     return "구경" if "생활용품점" in category or "시장" in category else "활동"
 
 
@@ -261,6 +262,9 @@ class Fix(BaseModel):
     line: str = Field(description="검토를 마친 대사 전체. 고칠 것이 없으면 원래 대사 그대로")
 
 
+CRAVING = "땡기는 음식"  # search_places에서 친구 카드에 적은 음식을 찾을 때 쓰는 종류
+
+
 class Debate:
     """토론 한 판의 상태. 도구가 여기에 기록하고, 최종 결과도 여기서 만든다."""
 
@@ -280,6 +284,8 @@ class Debate:
         self.topics: dict[str, str] = {}
         self.topic_lock = threading.Lock()  # 친구 셋이 동시에 물어본다
         self.keywords: dict[str, list[str]] = {f.name: [] for f in meeting.friends}
+        self.craved: dict[str, set[str]] = {f.name: set() for f in meeting.friends}  # 땡기는 음식을 파는 곳의 id
+        self.craving_asked: set[str] = set()  # 땡기는 음식을 빠뜨려 한 번 돌려보낸 친구
         self.hours = LENGTHS[meeting.length]
         self.homes = {}
         for f in meeting.friends:
@@ -317,12 +323,12 @@ class Debate:
                 return f"{name}이(가) 이미 이 동네를 골랐습니다. 받은 후보 중 다른 동네로 바꾸세요."
         return None
 
-    def best_plan(self, chosen: list[dict], costs: dict[str, int]) -> tuple[list[dict], list[dict]] | None:
-        """후보 중 앞에 적은 곳을 우선 넣어 시간, 예산, 끼니때, 걷는 거리를 모두 지키는 코스를 찾는다."""
+    def best_plan(self, chosen: list[dict], costs: dict[str, int], craved: set[str] = frozenset()) -> tuple[list[dict], list[dict]] | None:
+        """땡기는 음식(craved)과 앞에 적은 곳을 우선 넣어 시간, 예산, 끼니때, 걷는 거리를 모두 지키는 코스를 찾는다."""
         need = {"가볍게": set(), "저녁까지": {"식사"}, "한잔까지": {"식사", "술집"}}[self.meeting.length]
         loose = None
         sets = [c for n in range(2, min(6, len(chosen)) + 1) for c in itertools.combinations(range(len(chosen)), n)]
-        for picked in sorted(sets):
+        for picked in sorted(sets, key=lambda c: (not any(chosen[i]["id"] in craved for i in c), c)):
             stops = [chosen[i] for i in picked]
             kinds, types = [kind_of(p) for p in stops], [type_of(p) for p in stops]
             if (len(set(types)) < len(types) or not need <= set(kinds) or ("술집" in kinds and "술집" not in need)
@@ -372,8 +378,8 @@ class Debate:
             wish = f"{plan['area']}에서 만나고 싶다. 우리 집에서 가깝고 익숙하다"
         elif "늦는" in friend.habit:
             wish = f"처음에 {stops[0]['name']}에서 만나고 싶다. 내가 늦어도 안에서 기다릴 수 있다"
-        elif meal and friend.craving:
-            wish = f"{friend.craving} 먹고 싶다"
+        elif any(p["id"] in self.craved[friend.name] for p in stops):
+            wish = f"{friend.craving} 땡긴다"
         elif meal and "맛집" in friend.habit:
             wish = f"{meal['name']}에서 밥을 먹고 싶다"
         return ("코스가 정해졌습니다. 이제 submit_claim으로 주장을 보내세요.\n"
@@ -420,11 +426,15 @@ class Debate:
         me = friend.name
 
         def search_places(area: str, kind: str, menu: str = "", radius_m: int = 1000) -> str:
-            """동네(area) 주변에서 분류가 kind인 실제 장소를 찾는다. kind는 정해진 종류 중 하나. menu는 식당이나 술집을 찾을 때만 쓰는 음식이나 술 종류(마라탕, 이자카야)."""
+            """동네(area) 주변에서 분류가 kind인 실제 장소를 찾는다. kind는 정해진 종류 중 하나이거나 '땡기는 음식'. menu는 식당을 찾을 때만 쓰는 음식 이름."""
             kind, menu = kind.strip(), menu.strip()[:30]
-            if kind not in places.kinds():
+            craving = friend.craving.strip()
+            if kind == CRAVING and not craving:
+                return "땡기는 음식을 적지 않았습니다. 다른 종류를 찾으세요."
+            if kind != CRAVING and kind not in places.kinds():
                 return f"없는 종류입니다. 이 중에서 고르세요: {', '.join(places.kinds())}"
-            if kind not in ("식당", "술집") or menu in ("없음", "아무거나", "식당", "술집"):
+            # 술집은 늘 분류 전체에서 찾는다. 한 가지 술집만 나오지 않게 한다.
+            if kind != "식당" or menu in ("없음", "아무거나", "식당"):
                 menu = ""
             try:
                 center = places.find_area(area[:30])
@@ -432,17 +442,25 @@ class Debate:
                     return "동네를 찾지 못했습니다. 근처 역 이름으로 다시 찾으세요."
                 if problem := self.area_problem(friend, center):
                     return problem
-                rows = places.search(center, kind, max(300, min(radius_m, 3000)), menu)
+                radius_m = max(300, min(radius_m, 3000))
+                if kind == CRAVING:
+                    rows = places.search_craving(center, craving, radius_m)
+                    if rows and self.meeting.length != "한잔까지" and not (rows := [p for p in rows if p["kind"] != "술집"]):
+                        self.craving_asked.add(me)
+                        return f"{craving}은(는) 술집에만 있는데 이번 약속은 술집에 가지 않습니다. 다른 종류로 코스를 짜세요."
+                    self.craved[me].update(p["id"] for p in rows)
+                else:
+                    rows = places.search(center, kind, radius_m, menu)
             except httpx.HTTPError:
                 return "장소 검색에 실패했습니다. 다시 시도하세요."
-            keyword = menu or kind
+            keyword = craving if kind == CRAVING else menu or kind
             self.keywords[me].append(f"{area} {keyword}")
             self.on_event({"type": "search", "friend": me, "area": area, "keyword": keyword})
             if not rows:
                 return "이 근처에는 없습니다. radius_m을 2000으로 넓히거나 다른 종류로 찾으세요."
             self.found.update({p["id"]: p for p in rows})
             return json.dumps(
-                [{"id": p["id"], "이름": p["name"], "분류": p["category"], "주소": p["address"], "머무는 분": "~".join(map(str, dict.fromkeys(places.kinds()[p["kind"]]["stay"]))),
+                [{"id": p["id"], "이름": p["name"], "종류": p["kind"], "분류": p["category"], "주소": p["address"], "머무는 분": "~".join(map(str, dict.fromkeys(places.kinds()[p["kind"]]["stay"]))),
                   "중심에서(m)": round(places.distance_km(center, p) * 1000)} for p in rows[:10]],
                 ensure_ascii=False,
             )
@@ -461,7 +479,10 @@ class Debate:
             if problem := self.area_problem(friend, center):
                 return problem
             chosen = [p for p in chosen if places.distance_km(center, p) <= 3]
-            plan = self.best_plan(chosen, costs)
+            if friend.craving.strip() and me not in self.craving_asked and not any(p["id"] in self.craved[me] for p in chosen):
+                self.craving_asked.add(me)
+                return f"땡기는 음식({friend.craving})이 후보에 없습니다. search_places에서 kind를 '{CRAVING}'으로 찾아 한두 곳을 맨 앞에 넣으세요."
+            plan = self.best_plan(chosen, costs, self.craved[me])
             if plan is None:
                 return self.plan_advice(chosen, costs)
             stops, rows = plan
@@ -482,6 +503,9 @@ class Debate:
             problem = self.line_problem(me, claim) or self.claim_problem(claim, self.plans[me]["stops"])
             if YOU.search(claim) or any(n != me and len(n) > 1 and n in claim for n in self.homes):
                 problem = "주장은 내 얘기입니다. '너', '네', 친구 이름을 빼고 내가 하고 싶은 것을 말하세요."
+            if (friend.craving.strip() and friend.craving.strip() in claim and re.search(r"부터|먼저|시작", claim)
+                    and self.plans[me]["stops"][0]["id"] not in self.craved[me]):
+                problem = f"{friend.craving}은(는) 처음에 가는 곳이 아닙니다. '부터', '먼저', '시작' 같은 말을 빼고 다시 쓰세요."
             # 두 번까지만 돌려보낸다. 대사 때문에 토론이 멈추면 안 된다.
             if problem and self.claim_rejected[me] < 2:
                 self.claim_rejected[me] += 1
@@ -558,7 +582,7 @@ class Debate:
     @staticmethod
     def claim_problem(claim: str, stops: list[dict]) -> str | None:
         """주장이 코스와 맞는지 본다."""
-        said = [w for w in ("전시|미술관", "서점|책방", "카페(?!인)|커피|디저트", "밥|먹|식사", "보드게임|방탈출|볼링|오락실|노래방",
+        said = [w for w in ("전시|미술관", "서점|책방", "카페(?!인)|커피|디저트", "밥|식사", "보드게임|방탈출|볼링|오락실|노래방",
                             "이자카야|술|한잔|와인|포차", "공원|산책", "소품", "공방", "영화") if re.search(w, claim)]
         if len(claim) < 15:
             return "너무 짧습니다. 왜 땡기는지 한마디를 붙여 자연스럽게 쓰세요."
@@ -611,8 +635,8 @@ class Debate:
             elif topic == "음식":
                 if meal is None:
                     facts.append("네 코스에는 밥 먹는 곳이 없다.")
-                elif craving and craving not in meal["name"] + meal["category"]:
-                    facts.append(f"내가 먹고 싶은 건 {craving}인데 네 코스의 식당은 {meal['name']}이다.")
+                elif craving and (fact := self.craving_fact(me, craving, stops)):
+                    facts.append(fact)
             elif topic == "장소 종류":
                 kinds = [x["kind"] for x in stops]
                 rest = [k for k in kinds if k not in ("식당", "술집")]
@@ -626,7 +650,7 @@ class Debate:
                 elif moves >= 3:
                     facts.append(f"네 코스는 {self.hours}시간 동안 {len(stops)}곳을 돌아서 한 곳에 느긋하게 있을 수 없다.")
             fair = {
-                "거리": True, "음식": own_meal is not None,
+                "거리": True, "음식": any(x["id"] in self.craved[me] for x in own["stops"]) if craving else own_meal is not None,
                 "비용": own["cost"] + 3000 <= c["cost"],
                 "날씨": len(own["stops"]) < len(stops) or (not own_kinds & {"공원", "시장", "테마거리"} and any(x["kind"] in ("공원", "시장", "테마거리") for x in stops)),
                 "장소 종류": bool(own_kinds & play) if not {x["kind"] for x in stops} & play else "카페" in own_kinds,
@@ -635,6 +659,20 @@ class Debate:
             }[topic] if topic in TOPICS else True
             out += [{"상대": n, "약점": x, "떳떳함": fair} for x in facts]
         return out
+
+    def craving_fact(self, me: str, craving: str, stops: list[dict]) -> str | None:
+        """상대 코스에 내가 땡기는 음식이 없다는 사실. 있거나 비슷한 곳이면 None."""
+        mine = [self.found[i] for i in self.craved[me]]
+        if not mine or any(x["id"] in self.craved[me] or craving in x["name"] + x["category"] for x in stops):
+            return None
+        want = collections.Counter(p["kind"] for p in mine).most_common(1)[0][0]
+        theirs = next((x for x in stops if x["kind"] == want), None)
+        if theirs is None:
+            return f"내가 땡기는 건 {craving}인데 네 코스에는 {want}{'가' if want == '카페' else '이'} 없다."
+        # 이자카야와 일본식주점처럼 분류가 같으면 다른 음식이라고 말할 수 없다.
+        if want != "카페" and theirs["category"] in {p["category"] for p in mine}:
+            return None
+        return f"내가 땡기는 건 {craving}인데 네 코스의 {want}{'는' if want == '카페' else '은'} {theirs['name']}이다."
 
     def wait_minutes(self, at: str) -> int:
         hour, minute = map(int, at.split(":"))
@@ -803,7 +841,7 @@ FRIEND_PROMPT = """당신은 약속 장소를 두고 토론하는 친구 '{name}
 2. search_places로 서로 다른 종류를 찾으세요. 땡기는 음식이 있으면 그것부터 찾으세요.
    kind는 이 중에서 고르세요: {kinds}. 가게 이름이 아니라 카카오 분류로 찾습니다.
    좋아하는 장소 예시는 참고만 하고, 날씨와 상황에 맞게 다른 종류도 고르세요.
-   땡기는 음식은 kind를 '식당'으로 하고 menu에 쓰세요.
+   땡기는 음식은 kind를 '땡기는 음식'으로 찾으세요. 무엇이냐에 따라 식당, 카페, 술집 어디든 나올 수 있습니다. 나온 곳의 '종류'를 보고 나머지 종류를 채우세요.
    {time_rule}
    약속은 {hours}시간입니다. 종류마다 머무는 시간(분): {stays}.
    전시와 소품샵은 저녁 7시 전에 끝나야 합니다. 그 뒤에는 보드게임카페, 방탈출카페, 볼링장, 영화관, 카페처럼 밤에도 갈 만한 곳을 고르세요.
@@ -880,7 +918,7 @@ def run(meeting: Meeting, on_event: Callable[[dict], None] = lambda e: None) -> 
         "가볍게": "카페, 전시, 놀거리처럼 가볍게 들를 곳 위주로 고르세요. 술집은 넣지 마세요.",
         "저녁까지": "식당 한 곳을 꼭 넣고, 저녁 약속이면 저녁 6시쯤 도착하게 놓으세요. 술집은 넣지 마세요.",
         "한잔까지": ("식당 한 곳과 술집 한 곳을 꼭 넣으세요. 술집은 맨 마지막이고, 식사는 저녁 6시쯤 도착하게 그 바로 앞에 놓으세요. "
-                 "오후 6시 이후에 만나면 식사를 맨 앞에 놓으세요. 술집은 menu에 이자카야, 포차, 와인바, 칵테일바처럼 써도 됩니다."),
+                 "오후 6시 이후에 만나면 식사를 맨 앞에 놓으세요. 술집은 검색 결과의 분류를 보고 내 성향에 맞는 곳을 고르세요."),
     }[meeting.length]
     stays = ", ".join(f"{k} {'~'.join(map(str, dict.fromkeys(v['stay'])))}" for k, v in places.kinds().items())
     subagents = [

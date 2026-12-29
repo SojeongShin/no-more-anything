@@ -57,7 +57,7 @@ function friendCard(example, i) {
       field("출발 동네", "home", { value: example.home, maxLength: 30, required: true })),
     el("fieldset", {}, el("legend", {}, "MBTI"), mbti),
     el("fieldset", {}, el("legend", {}, "약속 잡을 때 스타일"), habits, own),
-    field("땡기는 음식 (선택)", "craving", { value: example.craving, maxLength: 30, placeholder: "예: 마라탕" }));
+    field("땡기는 음식 (선택)", "craving", { value: example.craving, maxLength: 30, placeholder: "예: 소금빵, 와인" }));
 }
 
 function readForm() {
