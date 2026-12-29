@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아무거나 금지</title>
+<meta name="description" content="친구들 대신 싸워서 약속 장소를 정해 주는 AI 토론단">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='white' stroke='%23d3202f' stroke-width='5'/><path d='M7 7l18 18' stroke='%23d3202f' stroke-width='5'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gothic+A1:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <svg class="sign" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" fill="#fff" stroke="#d3202f" stroke-width="14"/><text x="60" y="56" text-anchor="middle">아무</text><text x="60" y="84" text-anchor="middle">거나</text><path d="M25 25l70 70" stroke="#d3202f" stroke-width="12"/></svg>
+  <div><h1>아무거나 금지</h1><p>약속 장소, 친구들 대신 AI 셋이 싸워서 정해 드려요.</p></div>
+</header>
+<main>
+  <form id="form">
+    <section class="plan" aria-labelledby="planTitle">
+      <h2 id="planTitle">약속</h2>
+      <div class="fields">
+        <label>만나는 시간<input type="datetime-local" id="when" required></label>
+        <label>1인 예산<select id="budget"><option value="0">0원</option><option value="10000">1만 원</option><option value="20000">2만 원</option><option value="30000">3만 원</option><option value="50000" selected>5만 원</option><option value="100000">10만 원</option></select></label>
+        <fieldset><legend>얼마나 놀까</legend><div class="chips" id="length"></div></fieldset>
+        <fieldset><legend>토론 맛</legend><div class="chips" id="tone"></div></fieldset>
+      </div>
+    </section>
+    <section aria-labelledby="friendsTitle">
+      <h2 id="friendsTitle">친구 셋</h2>
+      <p class="hint">예시를 채워 뒀어요. 우리 친구들로 바꿔 보세요.</p>
+      <div class="friends" id="friends"></div>
+    </section>
+    <button class="primary" id="go">토론 시작</button>
+  </form>
+
+  <section id="debate" hidden aria-labelledby="debateTitle">
+    <h2 id="debateTitle">토론</h2>
+    <p id="topic"></p>
+    <div id="chat" role="log" aria-live="polite"></div>
+    <div id="status"></div>
+    <p id="error" role="alert" hidden></p>
+  </section>
+
+  <section id="verdict" hidden aria-labelledby="verdictTitle">
+    <h2 id="verdictTitle">판결 <span class="gavel" aria-hidden="true">🔨</span></h2>
+    <div id="ranking"></div>
+    <button type="button" class="secondary" id="copy">결과 복사하기</button>
+    <form id="objection">
+      <label for="objectionText">이의 있으면 이유를 적어 주세요. 처음부터 다시 토론해요.</label>
+      <div class="row"><input id="objectionText" maxlength="100" required placeholder="예: 준호가 너무 멀어, 밥부터 먹고 싶어"><button class="primary">이의 있음!</button></div>
+    </form>
+  </section>
+</main>
+<footer>거리는 직선거리이고 비용과 시간표는 어림값이에요. 영업 여부는 출발 전에 지도에서 확인하세요. 장소 정보는 카카오, 날씨는 <a href="https://open-meteo.com/">Open-Meteo</a>에서 가져와요.</footer>
+<script src="/app.js"></script>
+</body>
+</html>
