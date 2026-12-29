@@ -8,6 +8,7 @@
 """
 
 import csv
+import difflib
 import itertools
 import json
 import os
@@ -143,6 +144,8 @@ def type_of(place: dict) -> str:
 
 # 상대를 부르는 말. '네 곳', '네 시'처럼 숫자로 쓴 '네'는 뺀다.
 YOU = re.compile(r"(?<![가-힣])(?:너(?:는|를|도|만|의|네|희|한테|한텐|랑|보다|처럼|야|나)?|넌|널|니가|네가|네(?! ?(?:곳|군데|시|명|번|개|가지|시간)))(?![가-힣])")
+# 상대가 동네를 고집한다고 놀리는 말. 내 동네, 우리 동네는 제외한다.
+OWN_TOWN = re.compile(r"(?:자기|너의|너네|너희|너|네|니) ?동네|(?<!내 )(?<!내)(?<!우리 )(?<!우리)동네(?:만|부터| ?고집)")
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 
 # 머무는 시간(분)의 기본값. 남는 시간만큼 똑같은 비율로 늘린다.
@@ -417,6 +420,11 @@ class Debate:
             return f"{target}에게 직접 말하듯 '너'를 넣어 다시 쓰세요."
         if len(third) > 1 and third in line:
             return f"지금은 {target}에게만 말하세요. {third} 얘기는 빼세요."
+        # 상대의 버릇도 아니고 실제로 상대의 동네도 아닌데 동네 고집을 놀리면 사실이 틀린다.
+        habit = next(f.habit for f in self.meeting.friends if f.name == target)
+        if "자기 동네" not in habit and self.courses[target]["travel_km"][target] > 2 and OWN_TOWN.search(line):
+            return (f"{target}는 자기 동네를 고집하지 않았습니다. 만날 동네 {self.courses[target]['area']}도 {target}의 동네가 아닙니다. "
+                    "동네를 고집한다는 말을 빼고 다시 쓰세요.")
         topic = self.topic_for(me)
         if topic in TOPICS and topic != "거리" and FAR.search(line):
             return f"이번 소재는 '{topic}'입니다. 거리 얘기를 빼고 다시 쓰세요."
@@ -458,7 +466,10 @@ class Debate:
             fixed = {x.friend: x.line.strip() for x in lines if x.friend in self.rebuttals}
             problems = [f"{n}: 대사가 빠졌습니다." for n in self.rebuttals if n not in fixed]
             for n, line in fixed.items():
-                if problem := self.rebuttal_problem(n, self.rebuttals[n]["target"], line):
+                # 통째로 새로 쓰면 다른 친구의 코스가 섞이곤 한다.
+                if difflib.SequenceMatcher(None, self.drafts[n], line, autojunk=False).ratio() < 0.5:
+                    problems.append(f"{n}: 너무 많이 바꿨습니다. 원래 대사 '{self.drafts[n]}'에서 틀리거나 어색한 부분만 고치세요.")
+                elif problem := self.rebuttal_problem(n, self.rebuttals[n]["target"], line):
                     problems.append(f"{n}: {problem}")
                 else:
                     self.rebuttals[n]["line"] = line
@@ -598,6 +609,9 @@ EDITOR_PROMPT = """당신은 친구들의 단톡방 대사를 다듬는 검토 �
 
 지킬 것
 - 문제가 없는 대사는 한 글자도 바꾸지 마세요.
+- 고칠 때는 틀리거나 어색한 부분만 고치고, 새 비유나 멋 부린 마무리를 덧붙이지 마세요. 'A보다 B가 먼저야' 같은 격언투는 쓰지 말고, 마무리가 어색하면 그냥 빼세요.
+- 맞춤법이 틀린 '너 코스', '너 동네'만 '네 코스', '네 동네'로 고치세요. 없던 '네'를 끼워 넣지 마세요.
+- 세 대사는 서로 다른 친구의 말입니다. 한 대사를 고칠 때 다른 대사의 코스나 소재를 가져오지 마세요.
 - 고칠 때도 원래의 소재, 농담, 말투({tone}: {tone_rule})를 살리고 한국어 반말로 쓰세요. 한두 문장, 100자 안팎, 이모지는 하나입니다.
 - 듣는 친구에게 직접 말하는 투로 '너'를 넣으세요. 말하는 친구 자신의 이름과 다른 한 명의 이름은 쓰지 마세요.
 - 설명하는 글이나 공손한 말투로 바꾸지 마세요. 외모, 능력, 형편, 가족은 놀리지 않습니다."""
@@ -752,6 +766,7 @@ def _print_event(e: dict) -> None:
 if __name__ == "__main__":
     from dotenv import load_dotenv
 
+    load_dotenv(ROOT / ".env")
     load_dotenv(ROOT.parent / ".env")
     today = datetime.now(KST).replace(hour=15, minute=0, second=0, microsecond=0)
     example = Meeting(

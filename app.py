@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).parent
+load_dotenv(ROOT / ".env")
 load_dotenv(ROOT.parent / ".env")  # 로컬용. Vercel에서는 환경변수를 쓴다.
 
 from debate import KST, Meeting, UserError, run  # noqa: E402
