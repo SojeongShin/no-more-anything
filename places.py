@@ -84,13 +84,20 @@ def _settings(name: str) -> list[dict]:
 
 
 def kinds() -> dict[str, dict]:
+    """찾을 수 있는 장소 종류. 표를 고치면 바로 다시 읽는다."""
+    return _kinds((Path(__file__).parent / "settings" / "categories.csv").stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=1)
+def _kinds(_changed: int) -> dict[str, dict]:
     """찾을 수 있는 장소 종류. settings/categories.csv의 카카오 분류로 정한다."""
     def words(text: str | None) -> list[str]:
         return [w.strip() for w in (text or "").split("/") if w.strip()]
 
     return {
         r["종류"].strip(): {"in": words(r["카카오 분류"]), "out": words(r["빼는 분류"]),
-                          "group": (r["그룹 코드"] or "").strip(), "seeds": words(r["모으는 말"])}
+                          "group": (r["그룹 코드"] or "").strip(), "seeds": words(r["모으는 말"]),
+                          "stay": (int(r.get("최소 분") or 45), int(r.get("최대 분") or 90))}
         for r in _settings("categories.csv") if (r["종류"] or "").strip() and words(r["카카오 분류"])
     }
 
@@ -112,7 +119,7 @@ def search(area: dict, kind: str, radius_m: int, menu: str = "") -> list[dict]:
         random.shuffle(found)
     excluded = [r[key].strip() for r in _settings("exclude.csv") if (key := next(iter(r))) and (r[key] or "").strip()]
     found = [
-        p for p in {p["id"]: p for p in found}.values()
+        {**p, "kind": kind} for p in {p["id"]: p for p in found}.values()
         if any(w in p["category"] for w in rule["in"]) and not any(w in p["category"] for w in rule["out"])
         and not any(w in p["name"] for w in excluded)
     ]
