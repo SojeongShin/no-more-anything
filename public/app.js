@@ -42,7 +42,7 @@ function field(label, className, props) {
 
 function friendCard(example, i) {
   const own = el("input", { className: "own", maxLength: 60, hidden: true, placeholder: "예: 메뉴판을 20분 보는 애" });
-  own.setAttribute("aria-label", "직접 쓰는 버릇");
+  own.setAttribute("aria-label", "직접 쓰는 스타일");
   const habits = chips(`habit${i}`, [...HABITS, OWN], example.habit, undefined, Object.fromEntries(HABITS.map((h, k) => [h, HABIT_FACES[k]])));
   habits.addEventListener("change", (e) => {
     own.hidden = e.target.value !== OWN;
@@ -56,7 +56,7 @@ function friendCard(example, i) {
       field("이름", "name", { value: example.name, maxLength: 10, required: true }),
       field("출발 동네", "home", { value: example.home, maxLength: 30, required: true })),
     el("fieldset", {}, el("legend", {}, "MBTI"), mbti),
-    el("fieldset", {}, el("legend", {}, "약속 잡을 때 버릇"), habits, own),
+    el("fieldset", {}, el("legend", {}, "약속 잡을 때 스타일"), habits, own),
     field("땡기는 음식 (선택)", "craving", { value: example.craving, maxLength: 30, placeholder: "예: 마라탕" }));
 }
 
