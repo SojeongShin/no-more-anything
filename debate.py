@@ -267,6 +267,7 @@ class Debate:
     def __init__(self, meeting: Meeting, on_event: Callable[[dict], None]):
         self.meeting, self.on_event = meeting, on_event
         self.found: dict[str, dict] = {}
+        self.plans: dict[str, dict] = {}  # 확정했지만 아직 주장을 쓰지 않은 코스
         self.courses: dict[str, dict] = {}
         self.rebuttals: dict[str, dict] = {}
         self.drafts: dict[str, str] = {}  # 검토 전 반박
@@ -305,42 +306,79 @@ class Debate:
     def travel(self, spot: dict) -> dict[str, float]:
         return {n: round(places.distance_km(h, spot), 1) for n, h in self.homes.items()}
 
-    def order_problem(self, chosen: list[dict], rows: list[dict] | None) -> str | None:
-        """식사와 술집의 개수, 순서, 도착 시각을 검사한다."""
-        kinds = [kind_of(p) for p in chosen]
-        if kinds.count("식사") > 1:
-            return "식당은 한 곳만 넣으세요. 나머지는 카페, 전시, 놀거리처럼 다른 종류로 바꾸세요."
-        types = [type_of(p) for p in chosen]
-        if twice := {t for t in types if types.count(t) > 1}:
-            return (f"같은 종류({', '.join(twice)})가 두 번 들어갔습니다. 한 곳만 남기고 다른 종류로 바꾸세요. "
-                    "카페, 전시, 소품샵, 보드게임카페, 방탈출카페, 볼링장, 영화관, 만화카페, 공원 중에서 고르면 됩니다.")
-        if self.meeting.length == "한잔까지":
-            if kinds.count("술집") != 1 or kinds[-1] != "술집":
-                return "마지막 장소 하나만 술집으로 하세요."
-        elif "술집" in kinds:
-            return "이번 약속에는 술집을 넣지 마세요."
-        if self.meeting.length != "가볍게" and "식사" not in kinds:
-            return "식당을 한 곳 넣으세요."
-        if rows:
+    def area_problem(self, friend: Friend, center: dict) -> str | None:
+        if "자기 동네" in friend.habit:
             return None
-        if any(closes_early(p) for p in chosen):
-            late = [p["name"] for p in chosen if closes_early(p)]
-            return (f"{', '.join(late)}: 저녁 7시 전에 끝나야 하는데 순서를 바꿔도 맞지 않습니다. "
-                    "보드게임카페, 방탈출카페, 볼링장, 노래방, 카페처럼 밤에도 갈 만한 종류로 바꾸세요.")
-        if self.meal_possible():
-            return "식사가 끼니때(11~14시, 17시~20시 30분)에 오지 않습니다. 식사 앞에 넣을 장소의 수나 종류를 바꾸세요."
-        return None  # 어떤 코스로도 끼니때를 맞출 수 없는 약속 시간이면 그대로 둔다.
+        far = max(self.travel(center).values())
+        if far > self.limit_km + 1:
+            return f"가장 먼 친구가 {far}km를 와야 합니다. 받은 동네 후보 중에서 고르세요."
+        for name, plan in list(self.plans.items()):
+            if name != friend.name and places.distance_km(plan["stops"][0], center) < 1:
+                return f"{name}이(가) 이미 이 동네를 골랐습니다. 받은 후보 중 다른 동네로 바꾸세요."
+        return None
 
-    def best_order(self, stops: list[dict]) -> list[dict]:
-        """끼니때, 닫는 시간, 걷는 거리를 모두 지키는 순서. 낸 순서가 괜찮으면 그대로 두고, 없으면 바꾸지 않는다."""
-        if len(stops) > 6:
-            return stops
-        for order in itertools.permutations(stops):
-            hops = [places.distance_km(a, b) for a, b in zip(order, order[1:])]
-            bar_last = all(kind_of(p) != "술집" for p in order[:-1])
-            if bar_last and max(hops, default=0) <= MAX_HOP_KM and self.schedule(list(order)):
-                return list(order)
-        return stops
+    def best_plan(self, chosen: list[dict], costs: dict[str, int]) -> tuple[list[dict], list[dict]] | None:
+        """후보 중 앞에 적은 곳을 우선 넣어 시간, 예산, 끼니때, 걷는 거리를 모두 지키는 코스를 찾는다."""
+        need = {"가볍게": set(), "저녁까지": {"식사"}, "한잔까지": {"식사", "술집"}}[self.meeting.length]
+        loose = None
+        sets = [c for n in range(2, min(6, len(chosen)) + 1) for c in itertools.combinations(range(len(chosen)), n)]
+        for picked in sorted(sets):
+            stops = [chosen[i] for i in picked]
+            kinds, types = [kind_of(p) for p in stops], [type_of(p) for p in stops]
+            if (len(set(types)) < len(types) or not need <= set(kinds) or ("술집" in kinds and "술집" not in need)
+                    or sum(costs[p["id"]] for p in stops) > self.meeting.budget):
+                continue
+            for order in itertools.permutations(stops):
+                if any(kind_of(p) == "술집" for p in order[:-1]) or time_gap(self.hours, order):
+                    continue
+                if max(places.distance_km(a, b) for a, b in zip(order, order[1:])) > MAX_HOP_KM:
+                    continue
+                if rows := self.schedule(list(order)):
+                    return list(order), rows
+                loose = loose or list(order)
+        # 만나는 시간 때문에 끼니때를 도저히 맞출 수 없으면 시간만 맞는 코스를 쓴다.
+        if loose and not self.meal_possible():
+            return loose, next(timetables(self.meeting.when, self.hours, loose))
+        return None
+
+    def plan_advice(self, chosen: list[dict], costs: dict[str, int]) -> str:
+        """맞는 조합이 없을 때 어떤 후보를 더 내야 하는지 알려 준다."""
+        kinds = [kind_of(p) for p in chosen]
+        tips = []
+        if self.meeting.length != "가볍게" and "식사" not in kinds:
+            tips.append("식당을 넣으세요.")
+        if self.meeting.length == "한잔까지" and "술집" not in kinds:
+            tips.append("술집을 넣으세요.")
+        must = sum(min((costs[p["id"]] for p in chosen if kind_of(p) == k), default=0) for k in ("식사", "술집"))
+        if must > self.meeting.budget * 0.8:
+            tips.append(f"밥과 술에만 {must}원이 들어 예산 {self.meeting.budget}원에 맞지 않습니다. 더 싼 식당이나 술집으로 바꾸세요.")
+        elif self.meeting.budget:
+            tips.append(f"밥과 술을 빼면 {self.meeting.budget - must}원이 남습니다. 무료이거나 싼 곳(서점, 공원, 전시, 사진관, 카페)을 더 넣으세요.")
+        tips.append(f"서로 다른 종류의 후보를 6~7곳으로 늘리세요. 모두 '중심에서(m)'가 700 이하면 좋습니다. 지금 종류: {', '.join(p['kind'] for p in chosen)}.")
+        return "시간과 예산에 맞는 조합이 없습니다. " + " ".join(tips)
+
+    def claim_task(self, friend: Friend) -> str:
+        """확정된 코스에서 말할 거리 하나를 골라 준다."""
+        plan = self.plans[friend.name]
+        stops = plan["stops"]
+        best = next(p for p in stops if p["id"] == plan["favorite"])
+        meal = next((p for p in stops if kind_of(p) == "식사"), None)
+        wish = {
+            "카페": "카페에서 수다 떨고 싶다", "식당": f"{best['name']}에서 밥을 먹고 싶다", "술집": "마지막에 한잔하고 싶다", "전시": "전시를 보고 싶다",
+            "영화관": "영화를 보고 싶다", "소품샵": "소품샵을 구경하고 싶다", "서점": "서점을 구경하고 싶다", "공방": "공방에서 뭔가 만들어 보고 싶다",
+            "사진관": "같이 사진을 찍고 싶다", "시장": "시장을 구경하고 싶다", "공원": "공원에서 산책하고 싶다", "테마거리": "거리를 구경하고 싶다",
+        }.get(best["kind"], f"{best['kind']}에 가서 놀고 싶다")
+        if "자기 동네" in friend.habit:
+            wish = f"{plan['area']}에서 만나고 싶다. 우리 집에서 가깝고 익숙하다"
+        elif "늦는" in friend.habit:
+            wish = f"처음에 {stops[0]['name']}에서 만나고 싶다. 내가 늦어도 안에서 기다릴 수 있다"
+        elif meal and friend.craving:
+            wish = f"{friend.craving} 먹고 싶다"
+        elif meal and "맛집" in friend.habit:
+            wish = f"{meal['name']}에서 밥을 먹고 싶다"
+        return ("코스가 정해졌습니다. 이제 submit_claim으로 주장을 보내세요.\n"
+                f"할 말: {wish}\n이 뜻을 친구들에게 카톡하듯 말하고, 왜 그런지 내 성향에 맞는 마음을 한마디 붙이세요. "
+                "다른 장소나 순서, 시간, 예산은 말하지 마세요.")
 
     def schedule(self, stops: list[dict]) -> list[dict] | None:
         """끼니때와 닫는 시간을 모두 지키는 시간표. 없으면 None."""
@@ -380,7 +418,6 @@ class Debate:
 
     def friend_tools(self, friend: Friend) -> list:
         me = friend.name
-        stubborn = "자기 동네" in friend.habit
 
         def search_places(area: str, kind: str, menu: str = "", radius_m: int = 1000) -> str:
             """동네(area) 주변에서 분류가 kind인 실제 장소를 찾는다. kind는 정해진 종류 중 하나. menu는 식당이나 술집을 찾을 때만 쓰는 음식이나 술 종류(마라탕, 이자카야)."""
@@ -393,6 +430,8 @@ class Debate:
                 center = places.find_area(area[:30])
                 if center is None:
                     return "동네를 찾지 못했습니다. 근처 역 이름으로 다시 찾으세요."
+                if problem := self.area_problem(friend, center):
+                    return problem
                 rows = places.search(center, kind, max(300, min(radius_m, 3000)), menu)
             except httpx.HTTPError:
                 return "장소 검색에 실패했습니다. 다시 시도하세요."
@@ -408,62 +447,55 @@ class Debate:
                 ensure_ascii=False,
             )
 
-        def submit_course(area: str, stops: list[StopInput], claim: str) -> str:
-            """1라운드. 장소를 도는 순서대로 제출한다. 도착 시각은 자동으로 계산된다. claim은 친구들에게 하는 주장 대사."""
+        def submit_course(area: str, candidates: list[StopInput]) -> str:
+            """1라운드. 가고 싶은 후보를 마음에 드는 순서로 4~7곳 낸다. 시간, 예산, 끼니때에 맞는 조합과 순서는 자동으로 정해진다."""
+            if me in self.plans:
+                return self.claim_task(friend)
+            costs = {c.place_id: c.cost for c in candidates}
+            chosen = [self.found.get(i) for i in list(costs)[:7]]
+            if None in chosen or not chosen:
+                return "검색 결과에 없는 id가 있습니다. search_places의 id만 쓰세요."
+            center = places.find_area(area[:30])
+            if center is None:
+                return "동네를 찾지 못했습니다. search_places에 쓴 동네 이름을 그대로 쓰세요."
+            if problem := self.area_problem(friend, center):
+                return problem
+            chosen = [p for p in chosen if places.distance_km(center, p) <= 3]
+            plan = self.best_plan(chosen, costs)
+            if plan is None:
+                return self.plan_advice(chosen, costs)
+            stops, rows = plan
+            self.plans[me] = {
+                "friend": me, "area": area, "cost": sum(costs[p["id"]] for p in stops), "travel_km": self.travel(stops[0]),
+                "favorite": min(stops, key=lambda p: list(costs).index(p["id"]))["id"],
+                "stops": [{**p, "cost": costs[p["id"]], **r, "at": f"{r['at']:%H:%M}"} for p, r in zip(stops, rows)],
+            }
+            return self.claim_task(friend)
+
+        def submit_claim(claim: str) -> str:
+            """1라운드. 확정된 코스에 대한 내 주장을 단톡방에 보낸다."""
+            if me not in self.plans:
+                return "먼저 submit_course로 코스를 정하세요."
             if me in self.courses:
                 return "이미 제출했습니다. 여기서 끝내세요."
-            if problem := self.line_problem(me, claim):
-                return problem
-            others = [n for n in self.homes if n != me and len(n) > 1 and n in claim]
-            if YOU.search(claim) or others:
-                return "주장은 내 얘기입니다. '너', '네', 친구 이름을 빼고 내가 하고 싶은 것을 말하세요."
-            chosen = [self.found.get(s.place_id) for s in stops]
-            if None in chosen:
-                return "검색 결과에 없는 id가 있습니다. search_places의 id만 쓰세요."
-            if len(chosen) < 2 or len({p["id"] for p in chosen}) != len(chosen):
-                return "서로 다른 장소를 두 곳 이상 고르세요."
-            chosen = self.best_order(chosen)
-            costs = {s.place_id: s.cost for s in stops}
-            hops = [places.distance_km(a, b) for a, b in zip(chosen, chosen[1:])]
-            if max(hops) > MAX_HOP_KM:
-                return f"다음 장소까지 {max(hops):.1f}km입니다. {MAX_HOP_KM}km 안에서 고르세요. 모두 '중심에서(m)'가 700 이하인 곳으로 고르면 됩니다."
-            center = places.find_area(area[:30])
-            if center is None or places.distance_km(center, chosen[0]) > 3:
-                return f"'{area}'은(는) 고른 장소가 있는 동네가 아닙니다. area에 장소를 찾을 때 쓴 동네 이름을 쓰세요."
-            gap = time_gap(self.hours, chosen)
-            if gap > 0:
-                return f"{gap}분이 넘칩니다. 한 곳을 빼거나 머무는 시간이 짧은 종류로 바꾸세요."
-            if gap < 0:
-                return f"{-gap}분이 빕니다. 다른 종류를 한 곳 더 넣거나 오래 머무는 종류로 바꾸세요."
-            rows = self.schedule(chosen)
-            if problem := self.order_problem(chosen, rows):
-                return problem
-            rows = rows or next(timetables(self.meeting.when, self.hours, chosen))
+            claim = claim.strip()
+            problem = self.line_problem(me, claim) or self.claim_problem(claim, self.plans[me]["stops"])
+            if YOU.search(claim) or any(n != me and len(n) > 1 and n in claim for n in self.homes):
+                problem = "주장은 내 얘기입니다. '너', '네', 친구 이름을 빼고 내가 하고 싶은 것을 말하세요."
             # 두 번까지만 돌려보낸다. 대사 때문에 토론이 멈추면 안 된다.
-            if (problem := self.claim_problem(claim, chosen)) and self.claim_rejected[me] < 2:
+            if problem and self.claim_rejected[me] < 2:
                 self.claim_rejected[me] += 1
-                return problem + " 장소는 그대로 두고 claim만 바꿔 다시 제출하세요."
-            travel = self.travel(chosen[0])
-            far = max(travel.values())
-            if not stubborn and far > self.limit_km:
-                return f"가장 먼 친구가 {far}km를 와야 합니다. 받은 동네 후보 중에서 고르세요."
-            for other in [] if stubborn else list(self.courses.values()):
-                if places.distance_km(other["stops"][0], chosen[0]) < 1:
-                    return f"{other['friend']}이(가) 이미 이 동네를 냈습니다. 다른 동네로 바꾸세요."
-            total = sum(s.cost for s in stops)
-            if total > self.meeting.budget:
-                return f"합계 {total}원이 예산 {self.meeting.budget}원을 넘습니다."
-            self.courses[me] = {
-                "friend": me, "area": area, "claim": claim, "cost": total, "travel_km": travel,
-                "stops": [{**p, "cost": costs[p["id"]], **r, "at": f"{r['at']:%H:%M}"} for p, r in zip(chosen, rows)],
-            }
+                return problem
+            self.courses[me] = {**self.plans[me], "claim": claim}
             self.on_event({"type": "claim", **self.courses[me]})
             return "제출했습니다. 여기서 끝내세요."
 
         def my_turn() -> str:
             """지금 내가 할 일을 확인한다. 맨 먼저 호출한다."""
+            if me not in self.plans:
+                return "지금 할 일은 코스 정하기입니다. search_places로 찾고 submit_course로 후보를 내세요."
             if me not in self.courses:
-                return "지금 할 일은 주장입니다. search_places로 찾고 submit_course로 코스를 제출하세요."
+                return self.claim_task(friend)
             if len(self.courses) < 3:
                 return "다른 친구가 아직 코스를 내지 않았습니다. 여기서 끝내세요."
             if me in self.rebuttals:
@@ -493,7 +525,7 @@ class Debate:
             self.on_event({"type": "draft", "friend": me})
             return "제출했습니다. 여기서 끝내세요."
 
-        return [my_turn, search_places, submit_course, submit_rebuttal]
+        return [my_turn, search_places, submit_course, submit_claim, submit_rebuttal]
 
     def rebuttal_problem(self, me: str, target: str, line: str) -> str | None:
         if problem := self.line_problem(me, line):
@@ -528,14 +560,15 @@ class Debate:
         """주장이 코스와 맞는지 본다."""
         said = [w for w in ("전시|미술관", "서점|책방", "카페(?!인)|커피|디저트", "밥|먹|식사", "보드게임|방탈출|볼링|오락실|노래방",
                             "이자카야|술|한잔|와인|포차", "공원|산책", "소품", "공방", "영화") if re.search(w, claim)]
-        if len(claim) < 20:
+        if len(claim) < 15:
             return "너무 짧습니다. 왜 땡기는지 한마디를 붙여 자연스럽게 쓰세요."
         if len(said) > 1:
             return "여러 곳을 늘어놓았습니다. 제일 하고 싶은 것 하나와 그게 땡기는 마음만 말하세요."
-        if re.search(r"왜냐|이유[는?]|싶다[.!?~ ]|\d+시간|예산|코스|동선|비용", claim + " "):
-            return "보고서 같습니다. '왜냐하면', '이유는', '~싶다.', 시간, 예산, 코스 얘기를 빼고 카톡하듯 다시 쓰세요."
-        if re.search(r"(?:밥|마라탕|식사|먹)[^.!?]{0,6}(?:부터|먼저)|먼저 [^.!?]{0,8}먹", claim) and kind_of(stops[0]) != "식사":
-            return "식사가 첫 장소가 아닙니다. 주장에서 밥부터 먹는다는 말을 빼고 다시 쓰세요."
+        if re.search(r"왜냐|이유[는?]|\d+시간|예산|코스|동선|비용", claim + " "):
+            return "보고서 같습니다. '왜냐하면', '이유는', 시간, 예산, 코스 얘기를 빼고 카톡하듯 다시 쓰세요."
+        food = any(kind_of(p) == "식사" and (p["name"].split()[0] in claim or re.search(r"밥|먹|식사|탕|국물|뜨끈", claim)) for p in stops)
+        if food and re.search(r"부터|먼저|시작|식사하고|먹고 나", claim) and kind_of(stops[0]) != "식사":
+            return "밥은 처음에 먹지 않습니다. '부터', '먼저', '시작' 같은 말을 빼고 먹고 싶다는 마음만 쓰세요."
         return None
 
     def weaknesses(self, me: str, topic: str) -> list[dict]:
@@ -579,7 +612,7 @@ class Debate:
                 if meal is None:
                     facts.append("네 코스에는 밥 먹는 곳이 없다.")
                 elif craving and craving not in meal["name"] + meal["category"]:
-                    facts.append(f"나는 {craving}이 먹고 싶은데 네 코스의 식당은 {meal['name']}이다.")
+                    facts.append(f"내가 먹고 싶은 건 {craving}인데 네 코스의 식당은 {meal['name']}이다.")
             elif topic == "장소 종류":
                 kinds = [x["kind"] for x in stops]
                 rest = [k for k in kinds if k not in ("식당", "술집")]
@@ -772,11 +805,11 @@ FRIEND_PROMPT = """당신은 약속 장소를 두고 토론하는 친구 '{name}
    좋아하는 장소 예시는 참고만 하고, 날씨와 상황에 맞게 다른 종류도 고르세요.
    땡기는 음식은 kind를 '식당'으로 하고 menu에 쓰세요.
    {time_rule}
-   장소 수는 정해져 있지 않습니다. {hours}시간이 알맞게 차도록 고르세요. 종류마다 머무는 시간(분): {stays}. 옮길 때마다 5~15분이 더 듭니다.
+   약속은 {hours}시간입니다. 종류마다 머무는 시간(분): {stays}.
    전시와 소품샵은 저녁 7시 전에 끝나야 합니다. 그 뒤에는 보드게임카페, 방탈출카페, 볼링장, 영화관, 카페처럼 밤에도 갈 만한 곳을 고르세요.
 3. 분류를 보고 친구끼리 놀러 갈 수 있는 곳만 고르세요. 시공업체, 사무실, 학원은 빼세요.
-4. 주장은 친구들에게 보내는 카톡 한 통입니다. 고른 곳 중 제일 가고 싶은 하나와 그게 땡기는 마음을 말하세요. 요즘 내 상황이나 기분을 한마디 붙이면 자연스럽습니다. 무엇을 하고 싶은지 분명해야 합니다. 나머지 장소, 시간, 예산은 화면에 나오니 말하지 마세요. 누구도 놀리지 말고, '너'나 친구 이름도 쓰지 마세요.
-5. submit_course로 서로 다른 종류의 장소를 제출하세요. 도는 순서와 도착 시각은 끼니때에 맞춰 자동으로 정해집니다. 거절되면 고쳐서 다시 제출하세요.
+4. submit_course에 가고 싶은 후보를 마음에 드는 순서로 5~7곳 내세요. 서로 다른 종류로 섞으세요. 어떤 곳을 어떤 순서로 갈지는 시간과 예산에 맞춰 자동으로 정해집니다.
+5. 코스가 정해지면 '할 말'을 받습니다. 그 뜻을 그대로 친구들에게 카톡하듯 바꿔 submit_claim으로 보내세요. 누구도 놀리지 말고, '너'나 친구 이름도 쓰지 마세요.
 
 2라운드
 - my_turn이 주는 약점 하나를 골라 submit_rebuttal로 말하세요. 그 코스를 낸 친구 한 명에게 직접 말합니다. 나는 '나', 상대는 '너'입니다.
