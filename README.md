@@ -1,7 +1,7 @@
 <p align="center"><a href="https://no-more-anything.vercel.app"><img src="docs/images/banner.png" width="100%" alt="아무거나 금지. 모임 약속 루트, 이대로만 따라오세요. 바로 써 보기"></a></p>
 
 ### 약속을 잡을 때마다 "아무거나~"라고 말하고 루트를 정하기 어려워하는 친구들을 위한 웹 서비스입니다.
-친구 3명의 MBTI와 취향을 닮은 세 에이전트가 각자 코스를 주장하고 서로 반박하면, 진행자 에이전트가 1~3위를 근거와 함께 약속 루트를 정해 줍니다.
+친구 3명의 MBTI와 취향을 닮은 세 에이전트가 각자 코스를 주장하고 서로 반박하면, 진행자 에이전트가 최종 약속 루트를 정해 줍니다.
 
 👉 **바로 써 보기:** https://no-more-anything.vercel.app
 
