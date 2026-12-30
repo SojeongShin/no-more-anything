@@ -7,39 +7,80 @@
 <style>
   :root { --ink: #46405f; --line: #a79fc4; }
   * { box-sizing: border-box; margin: 0; }
-  body { width: 900px; padding: 28px 108px 28px 28px; background: #fff; color: var(--ink); font: 21px/1.4 Jua, sans-serif; word-break: keep-all; position: relative; }
-  section { background: #f6f3fc; border-radius: 28px; padding: 16px 26px 26px; }
-  h2 { font-size: 24px; font-weight: 400; text-align: center; margin-bottom: 14px; }
-  .row { display: flex; justify-content: center; align-items: center; }
-  .card { width: 204px; height: 122px; border-radius: 22px; display: flex; flex-direction: column; justify-content: center; text-align: center; border: 3px solid transparent; font-size: 19px; }
-  .card b { font-weight: 400; font-size: 24px; margin-bottom: 2px; }
-  .user { background: #ffe9a8; } .host { background: #ffcdd6; } .friend { background: #c3e0ff; }
-  .editor { background: #dccffb; } .code { background: #fff; border: 3px dashed #cdc5e3; }
-  .right { width: 50px; } .down { display: block; margin: 5px auto; }
-  svg { fill: none; stroke: var(--line); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-  #loop { position: absolute; left: 0; top: 0; stroke: #f39aab; }
-  #again { position: absolute; right: 14px; width: 72px; padding: 8px 0; border-radius: 18px; background: #ffcdd6; text-align: center; line-height: 1.2; }
+  body { width: 1100px; padding: 24px 84px 28px 24px; background: #fff; color: var(--ink); font: 19px/1.35 Jua, sans-serif; word-break: keep-all; position: relative; }
+  .grid { display: grid; grid-template-columns: 84px 1fr 1fr 1fr; column-gap: 26px; position: relative; }
+  .lane { grid-row: 1 / -1; border-radius: 28px; margin: 0 -10px; }
+  .head { grid-row: 1; text-align: center; padding: 18px 0 8px; font-size: 26px; z-index: 1; }
+  .head small { display: block; font-size: 17px; }
+  .stage { grid-column: 1; margin: 15px 0; border-radius: 20px; background: #46405f; color: #fff; display: grid; place-content: center; text-align: center; font-size: 21px; line-height: 1.25; }
+  .card { z-index: 2; margin: 20px 0; height: 88px; border-radius: 20px; border: 3px solid transparent; display: flex; flex-direction: column; justify-content: center; text-align: center; position: relative; }
+  .card b { font-weight: 400; font-size: 22px; }
+  .no { position: absolute; left: -13px; top: -13px; width: 34px; height: 34px; border-radius: 50%; background: #46405f; color: #fff; display: grid; place-content: center; font-size: 18px; }
+  .user { background: #ffe9a8; grid-column: 2 / 5; height: 76px; }
+  .code { background: #fff; border: 3px dashed #b9aed8; }
+  .host { background: #ffcdd6; } .friend { background: #c3e0ff; } .editor { background: #dccffb; }
+  .api { background: #c9efd8; }
+  svg { position: absolute; left: 0; top: 0; z-index: 1; fill: none; stroke: var(--line); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  .call { stroke: #6fc394; stroke-dasharray: 2 9; } .loop { stroke: #f39aab; }
+  #again { position: absolute; right: 8px; width: 66px; padding: 8px 0; border-radius: 18px; background: #ffcdd6; text-align: center; line-height: 1.2; z-index: 2; }
 </style>
 <body>
 <script>
-const right = '<svg class="right" viewBox="0 0 50 24"><path d="M9 12H40M31 4l9 8-9 8"/></svg>';
-const down = '<svg class="down" width="30" height="38"><path d="M15 4v28M6 23l9 10 9-10"/></svg>';
-const steps = [
-  ["준비", ["user", "🙋 사용자", "약속 정보와<br>친구 카드 입력"], ["host", "🔨 진행자", "약속 시간의<br>날씨 확인"]],
-  ["1라운드: 주장", ["friend", "💬 친구 셋", "장소 검색하고<br>후보 제출"], ["code", "⚙️ 코드", "시간, 예산에<br>맞는 코스 확정"], ["friend", "💬 친구 셋", "확정된 코스를<br>주장"]],
-  ["2라운드: 반박", ["code", "⚙️ 코드", "상대 코스의<br>약점 정리"], ["friend", "💬 친구 셋", "약점을 골라<br>반박"], ["editor", "🔍 검토 담당", "사실 확인하고<br>대사 다듬기"]],
-  ["판결", ["host", "🔨 진행자", "취향과 날씨<br>채점"], ["code", "⚙️ 코드", "총점 계산해<br>1~3위 결정"], ["user", "🙋 사용자", "결과 공유 또는<br>이의 있음!"]],
+// [칸, 종류, 이름, 하는 일, 부르는 API]
+const stages = [
+  ["준비", [
+    ["user", "🙋 사용자", "약속 정보와 친구 카드를 입력"],
+    ["code", "⚙️ 만날 동네 추리기", "셋의 출발지에서 공평한 곳", ["📍 카카오 로컬", "출발 동네의 위치"]],
+    ["host", "🔨 진행자", "날씨 확인하고 토론 시작", ["🌤️ Open-Meteo", "약속 시간의 날씨"]]]],
+  ["1라운드<br>주장", [
+    ["friend", "💬 친구 셋", "가고 싶은 곳을 검색", ["📍 카카오 로컬 + 블로그", "실제 장소와 후기 글 수"]],
+    ["code", "⚙️ 코스 짜기", "시간, 예산, 거리에 맞게"],
+    ["friend", "💬 친구 셋", "내 코스가 좋은 이유를 주장"]]],
+  ["2라운드<br>반박", [
+    ["code", "⚙️ 약점 찾기", "거리, 비용 같은 사실만"],
+    ["friend", "💬 친구 셋", "약점을 골라 말로 반박"],
+    ["editor", "🔍 대사 검토 담당", "사실과 맞춰 보고 다듬기"]]],
+  ["판결", [
+    ["host", "🔨 진행자", "취향과 날씨를 채점"],
+    ["code", "⚙️ 순위 계산", "이동, 예산 점수까지 더하기"],
+    ["user", "🙋 사용자", "1~3위 코스를 보고 공유하기"]]],
 ];
-document.body.innerHTML = steps.map(([title, ...cards]) => `<section><h2>${title}</h2><div class="row">${
-  cards.map(([kind, who, what]) => `<div class="card ${kind}"><b>${who}</b>${what}</div>`).join(right)}</div></section>`).join(down)
-  + '<svg id="loop"></svg><div id="again">이의<br>있음!</div>';
-// 판결에서 준비로 돌아가는 화살표
-const box = (n) => document.querySelectorAll("section")[n];
-const mid = (n) => box(n).offsetTop + box(n).offsetHeight / 2, x = box(0).offsetLeft + box(0).offsetWidth;
-const loop = document.getElementById("loop"), again = document.getElementById("again");
-loop.setAttribute("width", 900); loop.setAttribute("height", document.body.offsetHeight);
-loop.innerHTML = `<path d="M${x + 6} ${mid(3)}h24q20 0 20-20V${mid(0) + 20}q0-20-20-20H${x + 9}M${x + 19} ${mid(0) - 9}l-11 9 11 9"/>`;
-again.style.top = (mid(0) + mid(3)) / 2 - again.offsetHeight / 2 + "px";
+let row = 2, no = 0;
+const grid = document.createElement("div"); grid.className = "grid";
+const add = (cls, column, rows, html) => {
+  const e = document.createElement("div"); e.className = cls; e.innerHTML = html;
+  if (column) e.style.gridColumn = column; if (rows) e.style.gridRow = rows; grid.append(e); return e;
+};
+const total = stages.flatMap((s) => s[1]).length;
+[["#f7f5fb", 2, "⚙️ 코드", "정답이 있는 계산"], ["#fff4f6", 3, "🤖 AI 에이전트 (LLM)", "OpenAI 또는 Gemini"], ["#f0faf4", 4, "🔌 외부 API", "실제 장소와 날씨"]].forEach(([color, column, name, note]) => {
+  add("lane", column, `1 / ${total + 2}`, "").style.background = color;
+  add("head", column, 1, `${name}<small>${note}</small>`);
+});
+const cards = [], calls = [];
+for (const [title, steps] of stages) {
+  add("stage", 1, `${row} / span ${steps.length}`, title);
+  for (const [kind, who, what, api] of steps) {
+    const card = add(`card ${kind}`, kind === "user" ? "2 / 5" : kind === "code" ? 2 : 3, row, `<span class="no">${++no}</span><b>${who}</b>${what}`);
+    cards.push(card);
+    if (api) calls.push([card, add("card api", 4, row, `<b>${api[0]}</b>${api[1]}`)]);
+    row++;
+  }
+}
+document.body.append(grid);
+const at = (e) => { const r = e.getBoundingClientRect(); return { l: r.left + scrollX, r: r.right + scrollX, t: r.top + scrollY, b: r.bottom + scrollY, x: (r.left + r.right) / 2 + scrollX, y: (r.top + r.bottom) / 2 + scrollY }; };
+let paths = "";
+cards.slice(1).forEach((card, i) => {
+  const a = at(cards[i]), b = at(card), user = (e) => e.classList.contains("user");
+  const from = user(cards[i]) ? b.x : a.x, to = user(card) ? a.x : b.x, m = a.b + 14, y = b.t - 6;
+  paths += from === to ? `<path d="M${from} ${a.b + 5}V${y}"/>`
+    : `<path d="M${from} ${a.b + 5}Q${from} ${m} ${from + Math.sign(to - from) * 14} ${m}H${to - Math.sign(to - from) * 14}Q${to} ${m} ${to} ${y}"/>`;
+  paths += `<path d="M${to - 8} ${y - 8}l8 8 8-8"/>`;
+});
+for (const [card, api] of calls) { const a = at(card), b = at(api); paths += `<path class="call" d="M${a.r + 6} ${a.y}H${b.l - 7}"/>`; }
+const last = at(cards.at(-1)), edge = at(cards[0]).r, top_ = at(cards[0]).y;
+paths += `<path class="loop" d="M${last.r + 6} ${last.y}h20q20 0 20-20V${top_ + 20}q0-20-20-20H${edge + 9}M${edge + 19} ${top_ - 9}l-11 9 11 9"/>`;
+document.body.insertAdjacentHTML("beforeend", `<svg width="1100" height="${document.body.offsetHeight}">${paths}</svg><div id="again">이의<br>있음!</div>`);
+const again = document.getElementById("again"); again.style.top = (top_ + last.y) / 2 - again.offsetHeight / 2 + "px";
 </script>
 </body>
 </html>
