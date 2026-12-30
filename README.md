@@ -2,13 +2,7 @@
 
 약속을 잡을 때마다 "아무거나~"라고 말하고 루트를 정하기 어려워하는 친구들을 위한 웹 서비스입니다. 친구 3명의 MBTI와 약속 스타일을 닮은 에이전트 셋이 각자 코스를 주장하고 서로 반박하면, 진행자 에이전트가 1~3위를 근거와 함께 정해 줍니다.
 
-| 만든 조건 | 구현 |
-|---|---|
-| HTML 웹페이지 | [public/](public/)의 HTML, CSS, JavaScript |
-| Vercel 배포와 URL 공유 | https://no-more-anything.vercel.app |
-| 도구 2개 이상 연결 | 카카오 장소 검색, 날씨 예보 등 도구 9개 |
-| `create_deep_agent()` | 진행자 1명과 하위 에이전트 4명 |
-| OpenAI API | 기본 모델은 `gpt-5.4-mini`. 배포한 사이트는 2026년 12월 30일부터 `gemini-3.5-flash-lite`로 운영 |
+👉 **바로 써 보기:** https://no-more-anything.vercel.app
 
 ## 🎮 사용 방법
 
@@ -202,7 +196,7 @@ uvicorn app:app --port 8000
 
 ### 다른 모델로 돌려 보기
 
-기본 모델은 `gpt-5.4-mini`입니다. `.env`에 `MODEL`을 적고 서버를 다시 켜면 다른 모델로 토론합니다. 줄을 지우면 기본 모델로 돌아옵니다.
+기본 모델은 `gpt-5.4-mini`입니다. `.env`에 `MODEL`을 적고 서버를 다시 켜면 다른 모델로 토론합니다. 줄을 지우면 기본 모델로 돌아옵니다. 배포한 사이트는 2026년 12월 30일부터 `gemini-3.5-flash-lite`로 운영합니다.
 
 ```
 MODEL=gemini-3.5-flash-lite
