@@ -33,12 +33,11 @@ from deepagents import (
     register_harness_profile,
 )
 from langchain.agents.structured_output import ToolStrategy
-from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 import places
+from models import MODEL, PROFILE, make_llm
 
-MODEL = "gpt-5.4-mini"
 KST = ZoneInfo("Asia/Seoul")
 ROOT = Path(__file__).parent
 LOG_FILE = ROOT / "logs" / "priorities.csv"
@@ -68,7 +67,7 @@ FAR = re.compile(r"\d\s*(?:km|킬로)|집 ?앞|출퇴근|원정")  # 거리 소�
 
 # 하위 에이전트(task)만 쓰고 파일, 셸 도구는 모델에 보여주지 않는다.
 register_harness_profile(
-    f"openai:{MODEL}",
+    PROFILE,
     HarnessProfile(
         excluded_tools=frozenset(
             {"ls", "read_file", "write_file", "edit_file", "delete", "glob", "grep", "execute", "write_todos"}
@@ -940,8 +939,7 @@ MODERATOR_PROMPT = """당신은 친구 셋의 약속 장소 토론을 이끄는 
 def run(meeting: Meeting, on_event: Callable[[dict], None] = lambda e: None) -> dict:
     started = time.time()
     debate = Debate(meeting, on_event)
-    llm = ChatOpenAI(model=MODEL, api_key=os.environ["OPENAI_API_KEY"], use_responses_api=True,
-                     timeout=60, max_retries=2)
+    llm = make_llm()
     when = f"{meeting.when:%Y-%m-%d} ({'월화수목금토일'[meeting.when.weekday()]}) {meeting.when:%H:%M}"
     objection = ""
     if meeting.objection:
@@ -985,7 +983,7 @@ def run(meeting: Meeting, on_event: Callable[[dict], None] = lambda e: None) -> 
         "description": "대사 검토 담당. 반박 세 개가 모두 나온 뒤에 한 번 부른다",
         "system_prompt": EDITOR_PROMPT.format(tone=meeting.tone, tone_rule=TONES[meeting.tone]),
         "tools": debate.editor_tools(),
-        "model": llm.model_copy(update={"reasoning": {"effort": "low"}}),
+        "model": make_llm(light=True),
     })
     criteria = "\n".join(f"- {r['항목']}: {r['기준']}" for r in read_settings("weights.csv") if r["항목"] in ("취향", "날씨"))
     agent = create_deep_agent(
@@ -1037,7 +1035,7 @@ def write_log(meeting: Meeting, debate: Debate, result: dict) -> None:
             "직선거리km": " / ".join(f"{n} {d}" for n, d in r["travel_km"].items()),
             "근거": r["reason"], "주장": r["claim"],
             "받은반박": " / ".join(f"{b['friend']}: {b['line']}" for b in result["rebuttals"] if b["target"] == f.name),
-            "걸린초": result["seconds"], "이의": meeting.objection, "반박소재": debate.topics.get(f.name, ""),
+            "모델": MODEL, "걸린초": result["seconds"], "이의": meeting.objection, "반박소재": debate.topics.get(f.name, ""),
             "검토전반박": debate.drafts.get(f.name, ""), "검토후반박": debate.rebuttals.get(f.name, {}).get("line", ""), "내메모": "",
         })
     LOG_FILE.parent.mkdir(exist_ok=True)
@@ -1070,10 +1068,6 @@ def _print_event(e: dict) -> None:
 
 
 if __name__ == "__main__":
-    from dotenv import load_dotenv
-
-    load_dotenv(ROOT / ".env")
-    load_dotenv(ROOT.parent / ".env")
     today = datetime.now(KST).replace(hour=15, minute=0, second=0, microsecond=0)
     example = Meeting(
         when=today + timedelta(days=(5 - today.weekday()) % 7 or 7),

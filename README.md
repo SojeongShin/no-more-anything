@@ -133,6 +133,19 @@ KAKAO_REST_API_KEY=본인_키
 uvicorn app:app --port 8000
 ```
 
+### 다른 모델로 돌려 보기
+
+기본 모델은 `gpt-5.4-mini`입니다. `.env`에 `MODEL`을 적고 서버를 다시 켜면 다른 모델로 토론합니다. 줄을 지우면 기본 모델로 돌아옵니다.
+
+```
+MODEL=gemini-3.5-flash-lite
+GOOGLE_API_KEY=본인_키
+```
+
+- 이름이 `gemini`로 시작하면 Gemini를, 아니면 OpenAI를 씁니다. 직접 돌려 확인한 모델은 `gpt-5.4-mini`와 `gemini-3.5-flash-lite`입니다.
+- Gemini는 무료 한도에 맞춰 1분에 12번까지만 불러 한 판에 4~5분 걸립니다. 유료로 쓴다면 `MODEL_RPM=0`으로 끕니다.
+- 어떤 모델로 돌렸는지는 `logs/priorities.csv`의 **모델** 열에 남습니다.
+
 ## Vercel에 배포하기
 
 Vercel에서 이 저장소를 불러온 뒤, 환경변수에 `OPENAI_API_KEY`와 `KAKAO_REST_API_KEY`를 넣고 배포합니다. 주소를 아는 사람은 누구나 토론을 돌릴 수 있으므로 OpenAI 사용 한도를 먼저 정해 두세요.
@@ -156,11 +169,12 @@ Vercel에서 이 저장소를 불러온 뒤, 환경변수에 `OPENAI_API_KEY`와
 | 파일 | 하는 일 |
 |---|---|
 | [debate.py](debate.py) | 에이전트, 토론 규칙, 시간표, 점수, 로그 |
+| [models.py](models.py) | 토론에 쓸 AI 모델 고르기 |
 | [places.py](places.py) | 장소 검색, 날씨, 거리 계산 |
 | [app.py](app.py) | 화면과 에이전트를 잇는 웹 서버 |
 | [public/](public/) | 화면 |
 | [docs/개발_이슈.md](docs/개발_이슈.md) | 개발하면서 만난 문제와 해결 과정 |
-| [docs/모델_비교.md](docs/모델_비교.md) | 모델별 비용과 Gemini로 바꿀 때 고칠 점 |
+| [docs/모델_비교.md](docs/모델_비교.md) | 모델별 비용과 Gemini로 바꿔 돌려 본 결과 |
 
 ## 한계
 
