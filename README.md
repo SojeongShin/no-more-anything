@@ -54,7 +54,15 @@
 
 ### 🤖 AI 에이전트(LLM)가 하는 일
 
-[deepagents](https://github.com/langchain-ai/deepagents)의 `create_deep_agent()`로 만든 에이전트 5명입니다. 진행자가 메인이고, 나머지 넷은 진행자가 일을 맡기는 하위 에이전트입니다.
+[deepagents](https://github.com/langchain-ai/deepagents)로 만든 에이전트 5명입니다. **상위 에이전트**인 진행자가 토론을 이끌고, **하위 에이전트** 4명에게 일을 나눠 맡깁니다.
+
+```
+🔨 진행자 (상위)
+├─ 💬 friend_1  친구 1 (하위)
+├─ 💬 friend_2  친구 2 (하위)
+├─ 💬 friend_3  친구 3 (하위)
+└─ 🔍 editor    검토 담당 (하위)
+```
 
 <table>
 <tr><th width="140">에이전트</th><th width="270">스스로 판단하는 것</th><th>쓰는 도구</th></tr>
@@ -62,6 +70,35 @@
 <tr><td width="140"><b>💬 친구 셋</b></td><td>만날 동네, 가고 싶은 곳,<br>땡기는 음식의 분류,<br>주장과 반박의 말투</td><td><code>my_turn</code> <code>search_places</code> <code>submit_course</code> <code>submit_claim</code> <code>submit_rebuttal</code></td></tr>
 <tr><td width="140"><b>🔍 검토 담당</b></td><td>반박이 사실과 맞고 자연스러운지</td><td><code>read_lines</code> <code>submit_lines</code></td></tr>
 </table>
+
+#### 코드에서는 이렇게 만듭니다
+
+[debate.py](debate.py)의 `run()`에서 하위 에이전트의 이름, 설명, 지시문, 도구를 `subagents` 목록에 담고, `create_deep_agent()`로 상위 에이전트를 만들 때 넘겨줍니다. 아래는 핵심만 줄인 코드입니다.
+
+```python
+subagents = [
+    {"name": "friend_1", "description": ..., "system_prompt": FRIEND_PROMPT, "tools": friend_tools, "model": llm},
+    # friend_2, friend_3도 같은 지시문에 이름, 동네, MBTI, 스타일만 다르게 채운다
+    {"name": "editor", "description": ..., "system_prompt": EDITOR_PROMPT, "tools": editor_tools, "model": light_llm},
+]
+
+agent = create_deep_agent(
+    model=llm,
+    tools=moderator_tools,                  # 날씨 확인, 토론 읽기
+    system_prompt=MODERATOR_PROMPT,         # 진행 순서와 채점 기준
+    subagents=subagents,                    # 하위 에이전트 4명
+    response_format=ToolStrategy(Verdict),  # 점수를 정해진 형식으로 제출
+)
+```
+
+#### 상위와 하위는 이렇게 이어집니다
+
+1. 코드는 `agent.invoke()`로 **진행자만** 실행합니다.
+2. 진행자는 deepagents가 자동으로 붙여 주는 `task` 도구로 하위 에이전트에게 일을 맡깁니다. 친구 셋에게는 한 번에 맡겨 동시에 움직이게 합니다.
+3. 하위 에이전트끼리는 직접 대화하지 않습니다. 각자 제출한 코스와 대사를 코드(`Debate`)가 모아 두고, 다른 에이전트가 도구로 읽습니다.
+4. 빠진 주장, 반박, 검토가 있으면 코드가 진행자에게 다시 시킵니다.
+
+파일 읽기와 쓰기, 할 일 목록 같은 deepagents의 기본 도구는 토론에 필요 없어 껐습니다.
 
 ### ⚙️ 코드가 하는 일
 
