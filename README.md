@@ -8,7 +8,7 @@
 | Vercel 배포와 URL 공유 | https://no-more-anything.vercel.app |
 | 도구 2개 이상 연결 | 카카오 장소 검색, 날씨 예보 등 도구 9개 |
 | `create_deep_agent()` | 진행자 1명과 하위 에이전트 4명 |
-| OpenAI API | 기본 모델은 `gpt-5.4-mini`. 배포한 사이트는 OpenAI 사용 한도 때문에 2026년 12월 30일부터 `gemini-3.5-flash-lite`로 운영 |
+| OpenAI API | 기본 모델은 `gpt-5.4-mini`. 배포한 사이트는 2026년 12월 30일부터 `gemini-3.5-flash-lite`로 운영 |
 
 ## 🎮 사용 방법
 
