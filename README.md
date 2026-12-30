@@ -137,14 +137,14 @@ agent = create_deep_agent(
 
 <table>
 <tr><th width="150">단계</th><th width="300">쓴 도구</th><th>맡은 일</th></tr>
-<tr><td><b>🖥️ 화면</b></td><td>HTML, CSS, JavaScript (프레임워크 없음)</td><td>입력 카드, 토론 말풍선, 순위와 점수 표시</td></tr>
+<tr><td><b>🖥️ 화면</b></td><td>HTML, CSS, JavaScript<br>(프레임워크 없음)</td><td>입력 카드, 토론 말풍선, 순위와 점수 표시</td></tr>
 <tr><td><b>🔁 실시간 전달</b></td><td>FastAPI <code>StreamingResponse</code>, 브라우저 <code>fetch</code></td><td>토론이 끝나길 기다리지 않고 주장과 반박이 나오는 대로 화면에 표시</td></tr>
 <tr><td><b>🌐 서버</b></td><td>FastAPI, Pydantic</td><td>토론 요청을 받고 입력값 확인</td></tr>
 <tr><td><b>🤖 에이전트</b></td><td>deepagents <code>create_deep_agent()</code></td><td>상위, 하위 에이전트 구성과 일 맡기기</td></tr>
 <tr><td><b>🧾 채점 형식</b></td><td>LangChain <code>ToolStrategy</code>, Pydantic</td><td>진행자의 점수를 정해진 형식으로 받기</td></tr>
-<tr><td><b>🧠 AI 모델</b></td><td>langchain-openai, langchain-google-genai</td><td>OpenAI와 Gemini 연결. <code>MODEL</code> 설정으로 선택</td></tr>
+<tr><td><b>🧠 AI 모델</b></td><td>langchain-openai,<br>langchain-google-genai</td><td>OpenAI와 Gemini 연결. <code>MODEL</code> 설정으로 선택</td></tr>
 <tr><td><b>📍 장소, 날씨</b></td><td>httpx로 카카오 로컬, 카카오 블로그 검색, Open-Meteo 호출</td><td>실제 가게, 후기 글 수, 날씨 예보</td></tr>
-<tr><td><b>📄 설정, 기록</b></td><td>CSV, python-dotenv</td><td>배점과 제외 목록 수정, 토론 기록, API 키 읽기</td></tr>
+<tr><td><b>📄 설정, 기록</b></td><td>CSV, python-dotenv</td><td>배점과 제외 목록 수정,<br>토론 기록, API 키 읽기</td></tr>
 <tr><td><b>🚀 배포</b></td><td>GitHub, Vercel</td><td><code>main</code>에 올리면 자동 배포</td></tr>
 </table>
 
