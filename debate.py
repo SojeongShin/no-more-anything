@@ -120,6 +120,9 @@ class Verdict(BaseModel):
 
 def kind_of(place: dict) -> str:
     """분류를 식사, 술집, 카페, 구경, 활동으로 나눈다."""
+    # 음식점은 검색할 때 정한 종류를 따른다. 땡기는 음식은 AI의 판단에 따라 카카오 분류와 다를 수 있다.
+    if place.get("kind") in ("식당", "카페", "술집"):
+        return "식사" if place["kind"] == "식당" else place["kind"]
     category = place["category"]
     if "술집" in category:
         return "술집"
@@ -272,7 +275,7 @@ class Debate:
 
     def __init__(self, meeting: Meeting, on_event: Callable[[dict], None]):
         self.meeting, self.on_event = meeting, on_event
-        self.found: dict[str, dict] = {}
+        self.found: dict[str, dict[str, dict]] = {f.name: {} for f in meeting.friends}  # 친구마다 찾은 장소. 같은 곳도 친구에 따라 종류가 다를 수 있다
         self.plans: dict[str, dict] = {}  # 확정했지만 아직 주장을 쓰지 않은 코스
         self.courses: dict[str, dict] = {}
         self.rebuttals: dict[str, dict] = {}
@@ -287,6 +290,7 @@ class Debate:
         self.topic_lock = threading.Lock()  # 친구 셋이 동시에 물어본다
         self.keywords: dict[str, list[str]] = {f.name: [] for f in meeting.friends}
         self.craved: dict[str, dict[str, None]] = {f.name: {} for f in meeting.friends}  # 땡기는 음식을 파는 곳의 id. 후기 글이 많은 순서
+        self.craving_category: dict[str, str] = {}  # AI가 판단한 땡기는 음식의 카카오 분류. '술집 > 일본식주점'처럼 적는다
         self.craving_asked: set[str] = set()  # 땡기는 음식을 빠뜨려 한 번 돌려보낸 친구
         self.hours = LENGTHS[meeting.length]
         self.homes = {}
@@ -427,14 +431,19 @@ class Debate:
     def friend_tools(self, friend: Friend) -> list:
         me = friend.name
 
-        def search_places(area: str, kind: str, menu: str = "", radius_m: int = 1000) -> str:
-            """동네(area) 주변에서 분류가 kind인 실제 장소를 찾는다. kind는 정해진 종류 중 하나이거나 '땡기는 음식'. menu는 식당을 찾을 때만 쓰는 음식 이름."""
+        def search_places(area: str, kind: str, menu: str = "", food_category: str = "", radius_m: int = 1000) -> str:
+            """동네(area) 주변에서 분류가 kind인 실제 장소를 찾는다. kind는 정해진 종류 중 하나이거나 '땡기는 음식'. menu는 식당을 찾을 때만 쓰는 음식 이름. food_category는 땡기는 음식을 찾을 때만 쓰는 카카오 분류 '대분류 > 소분류'."""
             kind, menu = kind.strip(), menu.strip()[:30]
             craving = friend.craving.strip()
             if kind == CRAVING and not craving:
                 return "땡기는 음식을 적지 않았습니다. 다른 종류를 찾으세요."
             if kind != CRAVING and kind not in places.kinds():
                 return f"없는 종류입니다. 이 중에서 고르세요: {', '.join(places.kinds())}"
+            if kind == CRAVING and me not in self.craving_category:
+                if food_category.split(">")[0].strip() not in places.FOOD_GROUPS:
+                    return (f"food_category에 {craving}을(를) 보통 먹으러 가는 곳의 카카오 분류를 '대분류 > 소분류'로 적어 다시 찾으세요. "
+                            f"대분류는 이 중 하나입니다: {', '.join(places.FOOD_GROUPS)}")
+                self.craving_category[me] = food_category.strip()[:40]
             # 술집은 늘 분류 전체에서 찾는다. 한 가지 술집만 나오지 않게 한다.
             if kind != "식당" or menu in ("없음", "아무거나", "식당"):
                 menu = ""
@@ -447,7 +456,7 @@ class Debate:
                 radius_m = max(300, min(radius_m, 3000))
                 if kind == CRAVING:
                     rows = places.search_craving(center, craving, radius_m)
-                    if rows and self.meeting.length != "한잔까지" and not (rows := [p for p in rows if p["kind"] != "술집"]):
+                    if rows and not (rows := self.sort_craving(me, rows)):
                         self.craving_asked.add(me)
                         return f"{craving}은(는) 술집에만 있는데 이번 약속은 술집에 가지 않습니다. 다른 종류로 코스를 짜세요."
                     self.craved[me].update(dict.fromkeys(p["id"] for p in rows))
@@ -456,11 +465,11 @@ class Debate:
             except httpx.HTTPError:
                 return "장소 검색에 실패했습니다. 다시 시도하세요."
             keyword = craving if kind == CRAVING else menu or kind
-            self.keywords[me].append(f"{area} {keyword}")
+            self.keywords[me].append(f"{area} {keyword}" + (f"({self.craving_category[me]})" if kind == CRAVING else ""))
             self.on_event({"type": "search", "friend": me, "area": area, "keyword": keyword})
             if not rows:
                 return "이 근처에는 없습니다. radius_m을 2000으로 넓히거나 다른 종류로 찾으세요."
-            self.found.update({p["id"]: p for p in rows})
+            self.found[me].update({p["id"]: p for p in rows})
             return json.dumps(
                 [{"id": p["id"], "이름": p["name"], "종류": p["kind"], "분류": p["category"], "주소": p["address"], "머무는 분": "~".join(map(str, dict.fromkeys(places.kinds()[p["kind"]]["stay"]))),
                   "중심에서(m)": round(places.distance_km(center, p) * 1000)} for p in rows[:10]],
@@ -472,7 +481,7 @@ class Debate:
             if me in self.plans:
                 return self.claim_task(friend)
             costs = {c.place_id: c.cost for c in candidates}
-            chosen = [self.found.get(i) for i in list(costs)[:7]]
+            chosen = [self.found[me].get(i) for i in list(costs)[:7]]
             if None in chosen or not chosen:
                 return "검색 결과에 없는 id가 있습니다. search_places의 id만 쓰세요."
             center = places.find_area(area[:30])
@@ -482,7 +491,7 @@ class Debate:
                 return problem
             chosen = [p for p in chosen if places.distance_km(center, p) <= 3]
             # 이 동네에서 찾은 땡기는 음식은 빼먹어도 넣어 준다.
-            near = [p for i in self.craved[me] if places.distance_km(center, p := self.found[i]) <= 1.5]
+            near = [p for i in self.craved[me] if places.distance_km(center, p := self.found[me][i]) <= 1.5]
             if friend.craving.strip() and me not in self.craving_asked and not near:
                 self.craving_asked.add(me)
                 return f"이 동네에서 땡기는 음식({friend.craving})을 아직 찾지 않았습니다. search_places에서 kind를 '{CRAVING}'으로 먼저 찾으세요."
@@ -674,9 +683,21 @@ class Debate:
             out += [{"상대": n, "약점": x, "떳떳함": fair} for x in facts]
         return out
 
+    def sort_craving(self, me: str, rows: list[dict]) -> list[dict]:
+        """AI가 판단한 음식 분류가 카카오에서 식당, 카페, 술집 중 어디인지 보고 거기에 맞는 곳을 앞에 놓는다."""
+        want = places.food_kind(self.craving_category[me])
+        bars = self.meeting.length == "한잔까지"
+        if not bars:
+            rows = [p for p in rows if p["kind"] != "술집"]
+        same = [p for p in rows if p["kind"] == want]
+        if want == "술집" and bars:
+            # 술안주를 파는 곳이 카카오에는 일식이나 한식으로 적히기도 한다. 이런 곳도 술집으로 보고 뒤에 놓는다.
+            return same + [{**p, "kind": want} for p in rows if p["kind"] == "식당"]
+        return same or rows
+
     def craving_fact(self, me: str, craving: str, stops: list[dict]) -> str | None:
         """상대 코스에 내가 땡기는 음식이 없다는 사실. 있거나 비슷한 곳이면 None."""
-        mine = [self.found[i] for i in self.craved[me]]
+        mine = [self.found[me][i] for i in self.craved[me]]
         if not mine or any(x["id"] in self.craved[me] or craving in x["name"] + x["category"] for x in stops):
             return None
         want = collections.Counter(p["kind"] for p in mine).most_common(1)[0][0]
@@ -863,7 +884,8 @@ FRIEND_PROMPT = """당신은 약속 장소를 두고 토론하는 친구 '{name}
 2. search_places로 서로 다른 종류를 찾으세요. 땡기는 음식이 있으면 그것부터 찾으세요.
    kind는 이 중에서 고르세요: {kinds}. 가게 이름이 아니라 카카오 분류로 찾습니다.
    좋아하는 장소 예시는 참고만 하고, 날씨와 상황에 맞게 다른 종류도 고르세요.
-   땡기는 음식은 kind를 '땡기는 음식'으로 찾으세요. 무엇이냐에 따라 식당, 카페, 술집 어디든 나올 수 있습니다. 나온 곳의 '종류'를 보고 나머지 종류를 채우세요.
+   땡기는 음식은 kind를 '땡기는 음식'으로 찾으세요. 이때 food_category에 그 음식을 보통 먹으러 가는 곳의 카카오 분류를 '대분류 > 소분류'로 적으세요.
+   대분류는 이 중 하나입니다: {food_groups}. 밥보다 술에 곁들여 먹는 음식이면 어느 나라 음식이든 대분류는 술집이고, 빵과 디저트는 카페나 간식입니다. 나온 곳의 '종류'를 보고 나머지 종류를 채우세요.
    {time_rule}
    약속은 {hours}시간입니다. 종류마다 머무는 시간(분): {stays}.
    전시와 소품샵은 저녁 7시 전에 끝나야 합니다. 그 뒤에는 보드게임카페, 방탈출카페, 볼링장, 영화관, 카페처럼 밤에도 갈 만한 곳을 고르세요.
@@ -950,7 +972,7 @@ def run(meeting: Meeting, on_event: Callable[[dict], None] = lambda e: None) -> 
             "system_prompt": FRIEND_PROMPT.format(
                 name=f.name, home=f.home, mbti=f.mbti, habit=f.habit, craving=f.craving or "없음",
                 persona=persona(f), when=when, budget=meeting.budget, tone=meeting.tone,
-                tone_rule=TONES[meeting.tone], objection=objection, hours=debate.hours, time_rule=time_rule, kinds=", ".join(places.kinds()), stays=stays, area_rule=area_rule(i, f),
+                tone_rule=TONES[meeting.tone], objection=objection, hours=debate.hours, time_rule=time_rule, kinds=", ".join(places.kinds()), food_groups=", ".join(places.FOOD_GROUPS), stays=stays, area_rule=area_rule(i, f),
                 others=", ".join(o.name for o in meeting.friends if o is not f),
             ),
             "tools": debate.friend_tools(f),

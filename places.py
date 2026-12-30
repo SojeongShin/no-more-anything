@@ -105,6 +105,10 @@ def _kinds(_changed: int) -> dict[str, dict]:
     }
 
 
+# 카카오 음식점 분류의 대분류. AI가 땡기는 음식의 분류를 정할 때 이 중에서 고른다.
+FOOD_GROUPS = ("한식", "중식", "일식", "양식", "아시아음식", "분식", "치킨", "패스트푸드", "샤브샤브", "뷔페", "퓨전요리", "샐러드", "카페", "간식", "술집")
+
+
 def food_kind(category: str) -> str:
     """음식점 분류를 식당, 카페, 술집으로 나눈다. 빵집과 도넛 가게 같은 간식은 카페로 본다."""
     return "술집" if "술집" in category else "카페" if "카페" in category or "간식" in category else "식당"
@@ -160,6 +164,20 @@ def search_craving(area: dict, craving: str, radius_m: int) -> list[dict]:
     return [p for (_, both), p in ranked if both >= 5] or [p for _, p in ranked]
 
 
+# 카카오에는 출판사와 교재 회사도 서점으로 적혀 있다. 제목에 종류 이름이 들어간 후기 글이 이만큼 있는 곳만 남긴다.
+MIN_POSTS = {"서점": 10}
+
+
+def _visited(found: list[dict], kind: str) -> list[dict]:
+    """사람들이 실제로 찾아간 후기가 있는 곳. 하나도 없거나 블로그 검색이 안 되면 그대로 돌려준다."""
+    try:
+        with ThreadPoolExecutor(8) as pool:
+            posts = list(pool.map(lambda p: _blog_posts(p["name"], kind)[0], found[:24]))
+    except (httpx.HTTPError, KeyError):
+        return found
+    return [p for n, p in zip(posts, found) if n >= MIN_POSTS[kind]] or found
+
+
 def search(area: dict, kind: str, radius_m: int, menu: str = "") -> list[dict]:
     """area 주변에서 카카오 분류가 kind인 장소. 가게 이름은 보지 않는다.
 
@@ -181,6 +199,8 @@ def search(area: dict, kind: str, radius_m: int, menu: str = "") -> list[dict]:
         if any(w in p["category"] for w in rule["in"]) and not any(w in p["category"] for w in rule["out"])
         and not _excluded(p["name"], excluded)
     ]
+    if kind in MIN_POSTS:
+        found = _visited(found, kind)
     # 흔한 프랜차이즈는 뒤로 보낸다.
     return sorted(found, key=lambda p: any(f in p["name"] for f in FRANCHISES))
 
