@@ -150,6 +150,43 @@ def type_of(place: dict) -> str:
 YOU = re.compile(r"(?<![가-힣])(?:너(?:는|가|를|도|만|의|네|희|한테|한텐|랑|보다|처럼|야|나)?|넌|널|니가|네가|네(?! ?(?:곳|군데|시|명|번|개|가지|시간)))(?![가-힣])")
 # 상대가 동네를 고집한다고 놀리는 말. 내 동네, 우리 동네는 제외한다.
 OWN_TOWN = re.compile(r"(?:자기|너의|너네|너희|너|네|니) ?동네|(?<!내 )(?<!내)(?<!우리 )(?<!우리)동네(?:만|부터| ?고집)")
+# 확인할 수 없는 가게 험담. 실제 가게 이름이 공개되므로 맛, 줄, 서비스, 위생, 후기, 영업 여부를 지어내지 못하게 한다.
+# '앉는 맛도 없네'처럼 재미를 뜻하는 맛과, '난 커피 안 땡겨' 같은 내 취향은 막지 않는다.
+SMEAR = re.compile(
+    r"맛없|노맛|(?<![걷앉도가오노보먹하사]는 )(?<![온을] )맛(?:이|은|도)? ?(?:없|별로|그저)"
+    r"|줄(?:이|도|을)? ?(?:서|섰|설|선|길)|웨이팅|대기 ?(?:줄|시간)"
+    r"|불친절|서비스[가는도]? ?(?:별로|나쁘|안 ?좋|최악|구리|엉망)|더럽|더러(?:워|운|웠)|지저분|비위생|위생|냄새.{0,3}(?:심하|지독|역하)"
+    r"|시끄럽(?!게)|시끄러|좁(?:아|고|은|잖)|바가지|후기|리뷰|평점|별점|소문|문 ?닫|휴무|폐업")
+
+
+# 문장에서 누구 얘기인지 알려 주는 말. '네 코스'처럼 소유를 뜻하는 말은 뺀다.
+SPEAKER = re.compile(
+    r"(?<![가-힣])(?:(?P<you>너(?:는|가|도|만|한테는?|한텐)?|넌|네가|니가)|(?P<me>나(?:는|도|만|한테는?|한텐|더러|보고)?|난|내가))"
+    r"(?![가-힣])(?! ?(?:때문|보러|만나|있는|사는))")
+# 버릇을 놀리는 말. (그 버릇을 가진 친구의 버릇에 들어 있는 낱말, 대사에서 찾을 표현)
+TEASES = [
+    (("맛집",), r"맛집"),
+    (("아무거나", "다 싫"), r"아무거나|다 싫(?:다|어)"),
+    (("늦", "지각"), r"지각|30분 ?늦|늦(?:는 애|게 오|게 나오)"),
+    (("사진",), r"사진(?!관)(?=.{0,4}(?:챙기|집착|타령|꽂|밖에|부터))"),
+]
+
+
+def about(line: str, position: int) -> str | None:
+    """line의 position에 있는 말이 누구 얘기인지. 같은 문장에서 바로 앞에 나온 '너'나 '나'를 따른다."""
+    start = max((m.end() for m in re.finditer(r"[.!?]+\s+|\n", line[:position])), default=0)
+    found = list(SPEAKER.finditer(line, start, position))
+    return found[-1].lastgroup if found else None
+
+
+def smear_in(line: str, craving: str = "") -> str | None:
+    """대사에서 확인할 수 없는 가게 험담을 찾아 그 표현을 돌려준다. 땡기는 음식을 안 판다는 말도 메뉴를 모르므로 막는다."""
+    found = SMEAR.search(line)
+    if not found and craving:
+        found = re.search(re.escape(craving) + r"(?:도|은|는|이|가|조차|을|를)? ?(?:없(?!이)|안 ?팔)", line)
+    return found.group() if found else None
+
+
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 
 SPARE = 30  # 시간표에서 이만큼 남는 것은 괜찮다
@@ -282,7 +319,7 @@ class Debate:
         self.reviewed = False
         self.review_tries = 0
         self.claim_rejected = {f.name: 0 for f in meeting.friends}
-        self.asked = 0  # 빠진 반박을 다시 시킨 횟수
+        self.asked = 0  # 빠진 반박을 맡기라고 안내한 횟수. 첫 요청도 센다
         self.rejected = {f.name: 0 for f in meeting.friends}  # 반박이 거절된 횟수
         self.weather: list[dict] = []
         self.topics: dict[str, str] = {}
@@ -575,6 +612,33 @@ class Debate:
 
         return [my_turn, search_places, submit_course, submit_claim, submit_rebuttal]
 
+    def swap_in(self, me: str, target: str, line: str) -> str | None:
+        """내 버릇, 거리, 땡기는 음식을 상대의 것처럼(또는 거꾸로) 말했으면 고칠 점을 돌려준다."""
+        habit = next(f.habit for f in self.meeting.friends if f.name == target)
+        for owners, pattern in TEASES:
+            if any(w in habit for w in owners):
+                continue
+            for m in re.finditer(pattern, line):
+                who = about(line, m.start())
+                blamed = who == "you" or re.search(r"(?<![가-힣])(?:네|너의|니) ?$", line[:m.start()])
+                if blamed or (who is None and re.match(r".{0,3}(?:라면서|라더니|해 ?놓고|집착|타령|고집)", line[m.end():])):
+                    return f"'{m.group()}'은(는) {target}의 버릇이 아닙니다. {target}의 버릇은 '{habit}'입니다. 그 말을 빼고 다시 쓰세요."
+        mine, yours = self.courses[target]["travel_km"][me], self.courses[target]["travel_km"][target]
+        for m in re.finditer(r"(\d+(?:\.\d+)?) ?(?:km|킬로)", line):
+            # '너 거기까지 13.9km나 가자고?'는 내가 가는 거리를 말한 것이다.
+            if re.match(r".{0,12}(?:가자|오라|부르|불러)", line[m.end():]) or re.search(r"우리[가-힣]* ?$", line[:m.start()]):
+                continue
+            if mine != yours and (about(line, m.start()), float(m.group(1))) in (("you", mine), ("me", yours)):
+                return f"거리의 주인이 바뀌었습니다. 나는 {mine}km, 너는 {yours}km입니다."
+        craving, theirs = self.craving_of(me), self.craving_of(target)
+        if craving and craving in line and craving != theirs:
+            if any(about(line, m.start()) == "you" for m in re.finditer(r"(?<!안 )(?:땡기|땡긴|땡겨|먹고 싶)", line)):
+                return f"{craving}이(가) 땡기는 사람은 {target}이(가) 아니라 나입니다. '내가 땡기는'으로 바꾸세요."
+        return None
+
+    def craving_of(self, name: str) -> str:
+        return next(f.craving for f in self.meeting.friends if f.name == name).strip()
+
     def rebuttal_problem(self, me: str, target: str, line: str) -> str | None:
         if problem := self.line_problem(me, line):
             return problem
@@ -588,6 +652,10 @@ class Debate:
             return "my_turn에서 받은 '상대' 중에서 고르세요."
         if facts and (wrong := set(re.findall(r"\d+(?:\.\d+)?", line)) - set(re.findall(r"\d+(?:\.\d+)?", " ".join(facts)))):
             return f"약점에 없는 숫자({', '.join(sorted(wrong))})가 들어갔습니다. 약점에 적힌 대로 쓰세요: {facts[0]}"
+        if smear := smear_in(line, self.craving_of(me)):
+            return f"'{smear}'은(는) 확인할 수 없는 가게 이야기입니다. 가게를 깎아내리는 말을 빼고, 받은 약점이나 내 취향만 말하세요."
+        if swap := self.swap_in(me, target, line):
+            return swap
         if self.topic_for(me) == "거리" and re.search(r"걷|걸어", line):
             return "걸어서 오는 거리가 아닙니다. 걷는다는 말을 빼고 다시 쓰세요."
         if place := self.foreign_place(target, line):
@@ -733,14 +801,30 @@ class Debate:
         return None
 
     def rebuttals_done(self) -> bool:
-        """반박이 모두 나왔거나, 세 번 다시 시켜도 안 나와서 건너뛰기로 했으면 True."""
+        """반박이 모두 나왔거나, 처음 맡긴 뒤 두 번 다시 시켜도 안 나와서 건너뛰기로 했으면 True."""
         return len(self.rebuttals) == 3 or self.asked > 3
 
     def publish_rebuttals(self) -> None:
         """검토가 끝난 반박을 화면으로 내보낸다."""
         self.reviewed = True
         for r in self.rebuttals.values():
+            r["line"] = self.safe_line(r)
             self.on_event({"type": "rebuttal", **r})
+
+    def safe_line(self, rebuttal: dict) -> str:
+        """여러 번 돌려보내도 남은 가게 험담이나 주인이 바뀐 말은 그 문장만 지운다. 남는 말이 없으면 약점을 그대로 쓴다."""
+        me, target, line = rebuttal["friend"], rebuttal["target"], rebuttal["line"]
+
+        def wrong(text: str) -> bool:
+            return bool(smear_in(text, self.craving_of(me)) or self.swap_in(me, target, text))
+
+        if not wrong(line):
+            return line
+        kept = " ".join(s for s in re.split(r"(?<=[.!?])\s+", line) if not wrong(s))
+        if YOU.search(kept):
+            return kept
+        facts = [w["약점"] for w in self.weaknesses(me, rebuttal["topic"]) if w["상대"] == target]
+        return facts[0] if facts else "네 코스보다 내 코스가 더 끌려."
 
     def editor_tools(self) -> list:
         def read_lines() -> str:

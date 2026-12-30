@@ -105,7 +105,7 @@ agent = create_deep_agent(
 | 카카오 분류로 장소를 거르고, 땡기는 음식을 식당, 카페, 주점 중 알맞은 자리에 넣기 | [places.py](places.py)의 `search` `search_craving` |
 | 시간, 예산, 식사 시간, 걷는 거리에 맞는 코스 짜기 | [debate.py](debate.py)의 `best_plan` |
 | 상대 코스의 약점을 사실로만 찾기 | [debate.py](debate.py)의 `all_weaknesses` |
-| 없는 가게나 틀린 동네를 말한 대사 돌려보내기 | [debate.py](debate.py)의 `rebuttal_problem` |
+| 없는 가게, 틀린 숫자, 주인이 바뀐 버릇과 거리, 확인할 수 없는 가게 험담을 말한 대사 돌려보내기 | [debate.py](debate.py)의 `rebuttal_problem` |
 | 이동, 예산 점수를 계산하고 총점으로 순위 정하기 | [debate.py](debate.py)의 `rank` |
 
 ### 🔌 연결한 외부 API
@@ -226,6 +226,17 @@ Vercel에서 이 저장소를 불러온 뒤, 환경변수에 `OPENAI_API_KEY`와
 
 내 컴퓨터에서 돌린 토론은 `logs/priorities.csv`에 순위마다 한 줄씩 남습니다. Vercel에서는 기록하지 않습니다.
 
+## 🧪 테스트
+
+대사의 사실 검사, 장소 고르기, 코스 짜기, 점수 계산, 끝나지 않는 토론 막기를 확인합니다. [개발하면서 만난 이슈](docs/개발_이슈.md)가 다시 생기지 않는지 보는 테스트입니다. AI와 외부 API를 부르지 않아 키 없이 몇 초 만에 끝납니다.
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+`main`에 올릴 때마다 [GitHub Actions](.github/workflows/test.yml)가 코드 검사(`ruff`)와 테스트를 자동으로 돌립니다.
+
 ## 📁 파일 구성
 
 | 파일 | 하는 일 |
@@ -235,6 +246,7 @@ Vercel에서 이 저장소를 불러온 뒤, 환경변수에 `OPENAI_API_KEY`와
 | [places.py](places.py) | 장소 검색, 날씨, 거리 계산 |
 | [app.py](app.py) | 화면과 에이전트를 잇는 웹 서버 |
 | [public/](public/) | 화면 |
+| [tests/](tests/) | 대사 규칙, 장소 고르기, 코스 짜기, 점수 계산 테스트 |
 | [docs/개발_이슈.md](docs/개발_이슈.md) | 개발하면서 만난 문제와 해결 과정 |
 | [docs/모델_비교.md](docs/모델_비교.md) | 모델별 비용과 Gemini로 바꿔 돌려 본 결과 |
 

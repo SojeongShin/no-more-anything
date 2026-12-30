@@ -3,3 +3,5 @@
 __pycache__/
 .vercel/
 logs/
+tests/
+requirements-dev.txt
