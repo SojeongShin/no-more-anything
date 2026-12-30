@@ -77,9 +77,11 @@
 
 ```python
 subagents = [
-    {"name": "friend_1", "description": ..., "system_prompt": FRIEND_PROMPT, "tools": friend_tools, "model": llm},
+    {"name": "friend_1", "description": ...,
+     "system_prompt": FRIEND_PROMPT, "tools": friend_tools, "model": llm},
     # friend_2, friend_3도 같은 지시문에 이름, 동네, MBTI, 스타일만 다르게 채운다
-    {"name": "editor", "description": ..., "system_prompt": EDITOR_PROMPT, "tools": editor_tools, "model": light_llm},
+    {"name": "editor", "description": ...,
+     "system_prompt": EDITOR_PROMPT, "tools": editor_tools, "model": light_llm},
 ]
 
 agent = create_deep_agent(
