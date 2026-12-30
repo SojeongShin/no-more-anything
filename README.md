@@ -4,7 +4,7 @@
 
 **모임 약속 루트, 이대로만 따라오세요**
 
-<a href="https://no-more-anything.vercel.app"><img src="https://img.shields.io/badge/%EB%B0%94%EB%A1%9C_%EC%8D%A8_%EB%B3%B4%EA%B8%B0-ff8fa3?style=flat-square" height="38" alt="바로 써 보기"></a>
+<a href="https://no-more-anything.vercel.app"><img src="https://img.shields.io/badge/%EB%B0%94%EB%A1%9C_%EC%8D%A8_%EB%B3%B4%EA%B8%B0-ff8fa3?style=flat-square" width="150" alt="바로 써 보기"></a>
 
 ![deepagents](https://img.shields.io/badge/deepagents-dccffb?style=flat-square) ![OpenAI](https://img.shields.io/badge/OpenAI-c3e0ff?style=flat-square) ![Gemini](https://img.shields.io/badge/Gemini-c3e0ff?style=flat-square) ![Kakao](https://img.shields.io/badge/Kakao_API-ffe9a8?style=flat-square) ![Open-Meteo](https://img.shields.io/badge/Open--Meteo-c9efd8?style=flat-square) ![Vercel](https://img.shields.io/badge/Vercel-46405f?style=flat-square)
 
@@ -68,9 +68,9 @@
 
 | 에이전트 | 스스로 판단하는 것 | 쓰는 도구 |
 |---|---|---|
-| 🔨 **진행자** | 누구에게 일을 맡길지, 취향과 날씨 점수, 순위 근거 | `get_weather` `read_debate` |
-| 💬 **친구 셋** | 만날 동네, 가고 싶은 곳, 땡기는 음식의 분류, 주장과 반박의 말투 | `my_turn` `search_places` `submit_course` `submit_claim` `submit_rebuttal` |
-| 🔍 **검토&nbsp;담당** | 반박이 사실과 맞고 자연스러운지 | `read_lines` `submit_lines` |
+| 🔨<br>**진행자** | 누구에게 일을 맡길지, 취향과 날씨 점수, 순위 근거 | `get_weather` `read_debate` |
+| 💬<br>**친구 셋** | 만날 동네, 가고 싶은 곳, 땡기는 음식의 분류, 주장과 반박의 말투 | `my_turn` `search_places` `submit_course` `submit_claim` `submit_rebuttal` |
+| 🔍<br>**검토 담당** | 반박이 사실과 맞고 자연스러운지 | `read_lines` `submit_lines` |
 
 ### ⚙️ 코드가 하는 일
 
@@ -89,7 +89,7 @@
 |---|---|---|---|
 | [OpenAI](https://platform.openai.com) 또는 [Gemini](https://aistudio.google.com) | 에이전트 5명의 판단과 대사 | 3, 4, 6, 8, 9, 10 | 쓰는 쪽만 필요 |
 | [카카오 로컬](https://developers.kakao.com/docs/ko/local/dev-guide) | 동네 위치, 실제 가게와 분류 | 2, 4 | 필요 |
-| [카카오(Daum)<br>블로그 검색](https://developers.kakao.com/docs/ko/daum-search/dev-guide) | 땡기는 음식의 후기 글 수. 출판사 같은 곳을 서점에서 걸러 낼 때도 사용 | 4 | 카카오 로컬과<br>같은 키 |
+| [카카오(Daum)<br>블로그 검색](https://developers.kakao.com/docs/ko/daum-search/dev-guide) | 땡기는 음식의 후기 글 수. 출판사 같은 곳을 서점에서 걸러 낼 때도 사용 | 4 | 위와 같음 |
 | [Open-Meteo](https://open-meteo.com) | 약속 시간의 날씨 예보 | 3 | 필요 없음 |
 
 ### 🏆 순위를 정하는 기준
