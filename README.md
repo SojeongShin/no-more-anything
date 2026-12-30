@@ -66,11 +66,12 @@
 
 [deepagents](https://github.com/langchain-ai/deepagents)의 `create_deep_agent()`로 만든 에이전트 5명입니다. 진행자가 메인이고, 나머지 넷은 진행자가 일을 맡기는 하위 에이전트입니다.
 
-| 에이전트 | 스스로 판단하는 것 | 쓰는 도구 |
-|---|---|---|
-| 🔨<br>**진행자** | 누구에게 일을 맡길지, 취향과 날씨 점수, 순위 근거 | `get_weather` `read_debate` |
-| 💬<br>**친구 셋** | 만날 동네, 가고 싶은 곳, 땡기는 음식의 분류, 주장과 반박의 말투 | `my_turn` `search_places` `submit_course` `submit_claim` `submit_rebuttal` |
-| 🔍<br>**검토 담당** | 반박이 사실과 맞고 자연스러운지 | `read_lines` `submit_lines` |
+<table>
+<tr><th width="140">에이전트</th><th width="270">스스로 판단하는 것</th><th>쓰는 도구</th></tr>
+<tr><td width="140"><b>🔨 진행자</b></td><td>누구에게 일을 맡길지,<br>취향과 날씨 점수, 순위 근거</td><td><code>get_weather</code> <code>read_debate</code></td></tr>
+<tr><td width="140"><b>💬 친구 셋</b></td><td>만날 동네, 가고 싶은 곳,<br>땡기는 음식의 분류,<br>주장과 반박의 말투</td><td><code>my_turn</code> <code>search_places</code> <code>submit_course</code> <code>submit_claim</code> <code>submit_rebuttal</code></td></tr>
+<tr><td width="140"><b>🔍 검토 담당</b></td><td>반박이 사실과 맞고 자연스러운지</td><td><code>read_lines</code> <code>submit_lines</code></td></tr>
+</table>
 
 ### ⚙️ 코드가 하는 일
 
