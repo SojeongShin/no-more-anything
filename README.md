@@ -13,7 +13,7 @@
 ## 🎮 사용 방법
 
 1. 만나는 시간, 노는 시간, 1인 예산, 토론 레벨(순한맛, 중간맛, 매운맛)을 정합니다.
-2. 친구 3명의 이름, 출발 동네, MBTI, 스타일을 고릅니다. 땡기는 음식은 있을 때만 씁니다. 마라탕은 식당, 소금빵은 카페, 와인은 한잔할 곳처럼 무엇을 쓰느냐에 따라 알맞게 분류됩니다.
+2. 친구 3명의 이름, 출발 동네, MBTI, 스타일을 고릅니다. 땡기는 음식은 있을 때만 씁니다. 마라탕은 식당, 소금빵은 카페, 와인은 주점처럼 무엇을 쓰느냐에 따라 알맞게 분류됩니다.
 3. **토론 시작**을 누르고 주장과 반박을 구경합니다. `gpt-5.4-mini`는 1분 안팎, Gemini 무료 사용량은 3~4분 걸립니다.
 4. 1~3위 코스의 시간표, 점수, 근거를 봅니다. 마음에 안 들면 **이의 있음!** 으로 다시 토론합니다.
 
@@ -35,8 +35,8 @@
 
 | 순위 | 5시부터 도는 코스 | 총점 | 1인 비용 |
 |---|---|---|---|
-| 👑 민지 | 양재역: 17:00 **빵집(소금빵)** → 18:40 쭈꾸미 → 20:15 꼬치 이자카야 | 63.0 | 37,000원 |
-| 2위 서연 | 강남역: 17:00 미술관 → 18:30 국밥 → 20:15 **야키토리 이자카야** | 53.4 | 38,000원 |
+| 👑 민지 | 양재역: 17:00 **빵집(소금빵)** → 18:40 쭈꾸미 → 20:15 꼬치 주점 | 63.0 | 37,000원 |
+| 2위 서연 | 강남역: 17:00 미술관 → 18:30 국밥 → 20:15 **야키토리 주점** | 53.4 | 38,000원 |
 | 3위 준호 | 판교: 17:00 **삼겹살** → 18:40 서점 → 19:25 카페 → 20:45 맥줏집 | 40.6 | 50,000원 |
 
 굵은 글씨가 땡기는 음식입니다. 준호의 판교는 민지가 24.3km를 가야 해서 이동 점수가 1.9점에 그쳤습니다. AI가 쓰고 채점하므로 같은 설정이어도 결과는 매번 다릅니다.
@@ -107,7 +107,7 @@ agent = create_deep_agent(
 | 하는 일 | 위치 |
 |---|---|
 | 셋이 오기에 공평한 동네 후보 추리기 | [debate.py](debate.py)의 `fair_areas` |
-| 카카오 분류로 장소를 거르고, 땡기는 음식을 식당, 카페, 한잔할 곳 중 알맞은 자리에 넣기 | [places.py](places.py)의 `search` `search_craving` |
+| 카카오 분류로 장소를 거르고, 땡기는 음식을 식당, 카페, 주점 중 알맞은 자리에 넣기 | [places.py](places.py)의 `search` `search_craving` |
 | 시간, 예산, 식사 시간, 걷는 거리에 맞는 코스 짜기 | [debate.py](debate.py)의 `best_plan` |
 | 상대 코스의 약점을 사실로만 찾기 | [debate.py](debate.py)의 `all_weaknesses` |
 | 없는 가게나 틀린 동네를 말한 대사 돌려보내기 | [debate.py](debate.py)의 `rebuttal_problem` |
@@ -135,28 +135,29 @@ agent = create_deep_agent(
 
 ### 구현 단계별 기술
 
-| 단계 | 쓴 도구 | 맡은 일 |
-|---|---|---|
-| 🖥️ 화면 | HTML, CSS, JavaScript (프레임워크 없음) | 입력 카드, 토론 말풍선, 순위와 점수 표시 |
-| 🔁 실시간 전달 | FastAPI `StreamingResponse`, 브라우저 `fetch` | 토론이 끝나길 기다리지 않고 주장과 반박이 나오는 대로 화면에 표시 |
-| 🌐 서버 | FastAPI, Pydantic | 토론 요청을 받고 입력값 확인 |
-| 🤖 에이전트 | deepagents `create_deep_agent()` | 상위, 하위 에이전트 구성과 일 맡기기 |
-| 🧾 채점 형식 | LangChain `ToolStrategy`, Pydantic | 진행자의 점수를 정해진 형식으로 받기 |
-| 🧠 AI 모델 | langchain-openai, langchain-google-genai | OpenAI와 Gemini 연결. `MODEL` 설정으로 선택 |
-| 📍 장소, 날씨 | httpx로 카카오 로컬, 카카오 블로그 검색, Open-Meteo 호출 | 실제 가게, 후기 글 수, 날씨 예보 |
-| 📄 설정, 기록 | CSV, python-dotenv | 배점과 제외 목록 수정, 토론 기록, API 키 읽기 |
-| 🚀 배포 | GitHub, Vercel | `main`에 올리면 자동 배포 |
+<table>
+<tr><th width="150">단계</th><th width="300">쓴 도구</th><th>맡은 일</th></tr>
+<tr><td><b>🖥️ 화면</b></td><td>HTML, CSS, JavaScript (프레임워크 없음)</td><td>입력 카드, 토론 말풍선, 순위와 점수 표시</td></tr>
+<tr><td><b>🔁 실시간 전달</b></td><td>FastAPI <code>StreamingResponse</code>, 브라우저 <code>fetch</code></td><td>토론이 끝나길 기다리지 않고 주장과 반박이 나오는 대로 화면에 표시</td></tr>
+<tr><td><b>🌐 서버</b></td><td>FastAPI, Pydantic</td><td>토론 요청을 받고 입력값 확인</td></tr>
+<tr><td><b>🤖 에이전트</b></td><td>deepagents <code>create_deep_agent()</code></td><td>상위, 하위 에이전트 구성과 일 맡기기</td></tr>
+<tr><td><b>🧾 채점 형식</b></td><td>LangChain <code>ToolStrategy</code>, Pydantic</td><td>진행자의 점수를 정해진 형식으로 받기</td></tr>
+<tr><td><b>🧠 AI 모델</b></td><td>langchain-openai, langchain-google-genai</td><td>OpenAI와 Gemini 연결. <code>MODEL</code> 설정으로 선택</td></tr>
+<tr><td><b>📍 장소, 날씨</b></td><td>httpx로 카카오 로컬, 카카오 블로그 검색, Open-Meteo 호출</td><td>실제 가게, 후기 글 수, 날씨 예보</td></tr>
+<tr><td><b>📄 설정, 기록</b></td><td>CSV, python-dotenv</td><td>배점과 제외 목록 수정, 토론 기록, API 키 읽기</td></tr>
+<tr><td><b>🚀 배포</b></td><td>GitHub, Vercel</td><td><code>main</code>에 올리면 자동 배포</td></tr>
+</table>
 
 ### 에이전트가 부르는 도구 9개
 
 모두 [debate.py](debate.py)에 Python 함수로 직접 만들었습니다.
 
-| 도구 | 쓰는 에이전트 | 하는 일 | 외부 API |
+| 도구 | 담당 | 하는 일 | 외부 API |
 |---|---|---|---|
 | `get_weather` | 🔨 진행자 | 약속 시간의 날씨 확인 | Open-Meteo |
 | `read_debate` | 🔨 진행자 | 나온 코스와 반박, 다음 할 일 읽기 | 없음 |
 | `my_turn` | 💬 친구 | 지금 할 일과 상대 코스의 약점 확인 | 없음 |
-| `search_places` | 💬 친구 | 동네 주변의 실제 장소 찾기 | 카카오 로컬, 블로그 검색 |
+| `search_places` | 💬 친구 | 동네 주변의 실제 장소 찾기 | 카카오 로컬,<br>블로그 검색 |
 | `submit_course` | 💬 친구 | 가고 싶은 후보 4~7곳 제출. 코드가 코스로 조합 | 카카오 로컬 |
 | `submit_claim` | 💬 친구 | 내 코스에 대한 주장 제출 | 없음 |
 | `submit_rebuttal` | 💬 친구 | 상대 코스에 대한 반박 제출 | 없음 |
@@ -165,7 +166,7 @@ agent = create_deep_agent(
 
 ## 💸 비용
 
-토론을 1회 돌릴 때 OpenAI 비용이 **약 0.1~0.25달러(150~350원)** 드는 것으로 추정합니다. 토론 1회에 모델을 35번 넘게 부르고 입력으로 약 20만 토큰을 씁니다. 카카오와 Open-Meteo에는 따로 돈을 내지 않았습니다.
+토론을 1회 돌릴 때 OpenAI 비용이 **약 0.1\~0.25달러(150\~350원)** 드는 것으로 추정합니다. 토론 1회에 모델을 35번 넘게 부르고 입력으로 약 20만 토큰을 씁니다. 카카오와 Open-Meteo에는 따로 돈을 내지 않았습니다.
 
 계산 근거와 Gemini, Claude와의 비교는 [모델 비교](docs/모델_비교.md)에 있습니다.
 
