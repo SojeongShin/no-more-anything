@@ -461,6 +461,8 @@ class Debate:
                     self.craved[me].update(dict.fromkeys(p["id"] for p in rows))
                 else:
                     rows = places.search(center, kind, radius_m, menu)
+                    # 땡기는 음식으로 이미 찾은 곳은 AI가 판단한 종류를 그대로 둔다.
+                    rows = [p for p in rows if p["id"] not in self.craved[me]]
             except httpx.HTTPError:
                 return "장소 검색에 실패했습니다. 다시 시도하세요."
             keyword = craving if kind == CRAVING else menu or kind
@@ -880,7 +882,7 @@ FRIEND_PROMPT = """당신은 약속 장소를 두고 토론하는 친구 '{name}
 
 1라운드
 1. {area_rule}
-2. search_places로 서로 다른 종류를 찾으세요. 땡기는 음식이 있으면 그것부터 찾으세요.
+2. 한 번의 응답에서 search_places를 5~6개 동시에 호출해 서로 다른 종류를 한꺼번에 찾으세요. 하나씩 차례로 찾지 마세요. 땡기는 음식이 있으면 꼭 함께 찾으세요.
    kind는 이 중에서 고르세요: {kinds}. 가게 이름이 아니라 카카오 분류로 찾습니다.
    좋아하는 장소 예시는 참고만 하고, 날씨와 상황에 맞게 다른 종류도 고르세요.
    땡기는 음식은 kind를 '땡기는 음식'으로 찾으세요. 이때 food_category에 그 음식을 보통 먹으러 가는 곳의 카카오 분류를 '대분류 > 소분류'로 적으세요.

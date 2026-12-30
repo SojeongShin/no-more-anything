@@ -198,7 +198,7 @@ async function start(body) {
   buttons.forEach((b) => (b.disabled = true));
   $("error").hidden = $("verdict").hidden = true;
   $("chat").replaceChildren();
-  $("topic").textContent = body.objection ? `이의: ${body.objection}.` : `${body.tone}으로 토론해요. 1~2분 걸려요.`;
+  $("topic").textContent = body.objection ? `이의: ${body.objection}.` : `${body.tone}으로 토론해요. 1~4분 걸려요.`;
   resetStatus("자리에 앉는 중");
   $("debate").hidden = false;
   $("debate").scrollIntoView();
